@@ -4,6 +4,12 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-03
 
+### P9 TCGPowerTools — 1.3.2
+
+- Add the default-on **Show sortable Shipping column** option to Settings. Apply changes immediately, save and synchronize the preference across tabs, and restore the native table when disabled. Return an active Shipping sort to the native Paid date action.
+- Cycle the Shipping header through displayed-name A–Z, displayed-name Z–A, and **Fastest first**, showing the active mode in the header. Speed sorting follows `SD → 24 → 1st → 48 → 2nd`, with other services afterward and missing methods last.
+- Preserve full-dataset sorting, native date controls, filters, selection, and row actions. Add regression coverage for the three-mode cycle, nested JSX paths, live setting changes, saved preferences, and native-column restoration.
+
 ### P9 TCGPowerTools — 1.3.0
 
 - Add a sortable Shipping column to the legacy order lists, including views where the site hides its native shipping column.

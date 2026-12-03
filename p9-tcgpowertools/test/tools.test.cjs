@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { isLegacyRedirect, nativeStockHandler } = require('../p9-tcgpowertools.user.js');
 const source = fs.readFileSync(require.resolve('../p9-tcgpowertools.user.js'), 'utf8');
 const legacySource = fs.readFileSync(require.resolve('../../tcgpowertools-block-redirect/tcgpowertools-stay-on-legacy.user.js'), 'utf8');
-const KEYS = { stock: 'p9.tcg.tools.stockCooldownBypass', legacy: 'p9.tcg.tools.stayOnLegacy', auto: 'p9.tcg.tracking.autoRefresh' };
+const KEYS = { stock: 'p9.tcg.tools.stockCooldownBypass', legacy: 'p9.tcg.tools.stayOnLegacy', auto: 'p9.tcg.tracking.autoRefresh', shipping: 'p9.tcg.tools.shippingColumn' };
 const settle = () => new Promise(resolve => setTimeout(resolve, 15));
 
 function sharedStorage() {
@@ -26,7 +26,7 @@ function sharedStorage() {
   };
 }
 
-function runtime({ origin = 'https://app.tcgpowertools.com', pathname = '/stock-pricing', shared, local = {}, callback = async () => {}, dialog = false, ariaButton = false, isolatedWindow = false, hostileExport = false, mounted = false, scriptSource = source, fetchedAt = Date.now() - 60000 } = {}) {
+function runtime({ origin = 'https://app.tcgpowertools.com', pathname = '/stock-pricing', shared, local = {}, callback = async () => {}, dialog = false, ariaButton = false, isolatedWindow = false, hostileExport = false, mounted = false, orderTable = false, scriptSource = source, fetchedAt = Date.now() - 60000 } = {}) {
   const attributes = new Map([['aria-disabled', 'true']]);
   const classes = new Set(['Mui-disabled']);
   const button = {
@@ -68,6 +68,34 @@ function runtime({ origin = 'https://app.tcgpowertools.com', pathname = '/stock-
   const originalOpen = XHR.prototype.open;
   const database = { config: () => ({ name: 'Powertools-v2' }), getItem: async () => ({ fetchedAtTimestamp: fetchedAt }), setItem() {} };
   const require = { c: { 91: { exports: { database } } }, m: {} };
+  const render = (type, props, key) => ({ type, props, key });
+  const renderer = { jsx: render, jsxs: render };
+  const renders = [];
+  const sortCalls = [];
+  const fixtureOrders = [{ idOrder: 9900000001, shippingMethod: { name: 'Tracked 48' } }];
+  const orderState = {
+    orders: fixtureOrders, rawOrders: fixtureOrders, filteredOrders: fixtureOrders,
+    selectedOrders: [9900000001], filters: { paid: true },
+    setOrders() {}, setRawOrders() {},
+    setFilteredOrders(value) { this.filteredOrders = value; renderTable(); },
+  };
+  const nativeTable = {
+    className: 'picking-table', sortBy: 'datePaid', sortDirection: 'ASC',
+    children: ['datePaid', 'buyer'].map(dataKey => render('Column', { dataKey })),
+    sort(value) { sortCalls.push(value); Object.assign(this, value); renderTable(); },
+  };
+  function renderTable() {
+    const props = { ...nativeTable, rowCount: orderState.filteredOrders.length, rowGetter: ({ index }) => orderState.filteredOrders[index] };
+    // Use a bound callback as the native table does, independent of call context.
+    props.sort = nativeTable.sort.bind(nativeTable);
+    const result = renderer.jsx('Table', props);
+    renders.push(result);
+    return result;
+  }
+  if (orderTable) {
+    require.c[92] = { exports: renderer };
+    require.c[93] = { exports: { getState: () => orderState, setState() {} } };
+  }
   if (hostileExport) require.c[2] = { exports: { foreignWindow: new Proxy({}, { get() { throw new Error('Cross-origin frame access blocked'); } }) } };
   const chunks = [];
   chunks.push = chunk => {
@@ -109,7 +137,10 @@ function runtime({ origin = 'https://app.tcgpowertools.com', pathname = '/stock-
   return {
     context, api: context.P9TCGPowerTools, button, requests, navigate, originalFetch, originalOpen, storage,
     toolDialog, intervals,
+    renderer, renders, renderTable, nativeTable, sortCalls, orderState,
     click: id => elements.get(`#${id}`).dispatchEvent(new Event('click')),
+    change(id, checked) { const input = elements.get(`#${id}`); input.checked = checked; input.dispatchEvent(new Event('change')); },
+    input: id => elements.get(`#${id}`),
     mutate: () => observers.forEach(callback => callback([])),
     route(path) {
       context.location.pathname = path;
@@ -152,6 +183,70 @@ test('existing order-refresh preferences migrate from local storage into shared 
   runtime({ shared, local: { [KEYS.auto]: 'false' } });
   const modern = runtime({ shared, origin: 'https://new.tcgpowertools.com' });
   assert.equal(modern.api.preferences().autoRefresh, false);
+});
+
+test('the Shipping setting defaults on and disabling restores the native table and sort immediately', () => {
+  const r = runtime({ pathname: '/orders', mounted: true, orderTable: true });
+  assert.equal(r.api.preferences().shippingColumn, true);
+  assert.equal(r.input('shipping-column').checked, true);
+  assert.ok(r.renders.at(-1).props.children.some(column => column.props.dataKey === 'p9ShippingMethod'));
+  const wrapper = r.renderer.jsx;
+  const selected = r.orderState.selectedOrders;
+  const filters = r.orderState.filters;
+  for (let i = 0; i < 3; i += 1) r.renders.at(-1).props.sort({ sortBy: 'p9ShippingMethod', sortDirection: 'ASC' });
+  assert.equal(r.nativeTable.sortBy, 'p9ShippingSpeed');
+  r.change('shipping-column', false);
+  assert.equal(r.api.preferences().shippingColumn, false);
+  assert.equal(r.input('shipping-column').checked, false);
+  assert.equal(r.storage.get(KEYS.shipping), 'false');
+  assert.equal(r.renders.at(-1).props.children, r.nativeTable.children);
+  assert.equal(r.renders.at(-1).props.sortBy, 'datePaid');
+  assert.equal(r.sortCalls.at(-1).sortBy, 'datePaid');
+  assert.equal(r.orderState.selectedOrders, selected);
+  assert.equal(r.orderState.filters, filters);
+  r.change('shipping-column', true);
+  assert.ok(r.renders.at(-1).props.children.some(column => column.props.dataKey === 'p9ShippingMethod'));
+  assert.equal(r.renderer.jsx, wrapper); // Repeated toggles never stack adapters.
+  assert.deepEqual(r.requests, []);
+});
+
+test('a saved disabled Shipping setting leaves native columns and date sorting unchanged until enabled', () => {
+  const r = runtime({ pathname: '/orders', mounted: true, orderTable: true, local: { [KEYS.shipping]: 'false' } });
+  const native = r.renderer.jsx;
+  const nativeShipping = { type: 'Column', props: { dataKey: 'shippingMethod', label: 'Shipping method', width: 600 } };
+  r.nativeTable.children.push(nativeShipping);
+  assert.equal(r.api.preferences().shippingColumn, false);
+  assert.equal(r.input('shipping-column').checked, false);
+  assert.equal(r.renderTable().props.children, r.nativeTable.children);
+  r.nativeTable.sort({ sortBy: 'dateSent', sortDirection: 'DESC' });
+  r.change('shipping-column', true);
+  assert.notEqual(r.renderer.jsx, native);
+  assert.equal(r.renders.at(-1).props.sortBy, 'dateSent');
+  assert.equal(r.renders.at(-1).props.sortDirection, 'DESC');
+  assert.equal(r.renders.at(-1).props.children.filter(column => column.props.dataKey === 'p9ShippingMethod').length, 1);
+  r.change('shipping-column', false);
+  assert.equal(r.renders.at(-1).props.sortBy, 'dateSent');
+  assert.equal(r.renders.at(-1).props.children.at(-1), nativeShipping);
+  assert.equal(r.renders.at(-1).props.children.at(-1).props.width, 600);
+  assert.equal(r.sortCalls.length, 1);
+  assert.deepEqual(r.requests, []);
+});
+
+test('the Shipping setting persists and synchronizes across tabs without enhancing the new domain', () => {
+  const shared = sharedStorage();
+  shared.GM_setValue(KEYS.shipping, false);
+  const legacy = runtime({ pathname: '/orders', mounted: true, orderTable: true, shared });
+  const modern = runtime({ origin: 'https://new.tcgpowertools.com', pathname: '/orders', mounted: true, orderTable: true, shared });
+  const nativeModern = modern.renderer.jsx;
+  modern.change('shipping-column', true);
+  assert.equal(legacy.api.preferences().shippingColumn, true);
+  assert.equal(legacy.input('shipping-column').checked, true);
+  assert.ok(legacy.renders.at(-1).props.children.some(column => column.props.dataKey === 'p9ShippingMethod'));
+  legacy.change('shipping-column', false);
+  assert.equal(modern.input('shipping-column').checked, false);
+  assert.equal(modern.renderer.jsx, nativeModern);
+  assert.equal(runtime({ shared }).api.preferences().shippingColumn, false);
+  assert.deepEqual([...legacy.requests, ...modern.requests], []);
 });
 
 test('the new domain installs no order request hooks or stock actions', async () => {

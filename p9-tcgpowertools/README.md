@@ -15,14 +15,14 @@ An English Tampermonkey interface for TCG PowerTools. On the legacy app it impor
 2. Open [Install script](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-tcgpowertools/p9-tcgpowertools.user.js) and confirm installation or update.
 3. Reload either supported domain and click **P9 TCGPowerTools** at the bottom right.
 
-Current version: **1.3.0**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
+Current version: **1.3.2**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
 
 ## Menu and use
 
 - **Add Tracking Number** opens the PDF import view.
 - **Placeholder** is disabled and reserved for a future feature.
 - **Force Refresh Stock** invokes the site's original stock refresh once on the legacy **Your Stock** page, even during cooldown. On another legacy page it explains where to open the action.
-- **Settings** contains shared redirect, cooldown, and order-refresh preferences.
+- **Settings** contains shared redirect, cooldown, order-refresh, and Shipping-column preferences.
 
 The menu shows the installed script version. Opening it does not request orders or stock. Page navigation and native DOM updates synchronize the cooldown control; the plugin has no recurring page task. Only starting **Force Refresh Stock** closes the plugin window to make room for the site's loading or confirmation dialog.
 
@@ -43,7 +43,7 @@ PDFs are read locally. Mozilla PDF.js 5.6.205 and its worker are loaded on deman
 
 ## Order table
 
-The legacy Orders page includes a sortable **Shipping** column in each order list. Hover over a value to see the full shipping method.
+The legacy Orders page includes a sortable **Shipping** column in each order list. **Settings → Show sortable Shipping column** is enabled by default. Turning it off immediately restores the native table; an active Shipping sort returns to the native Paid date sort. Hover over a value to see the full shipping method.
 
 | Shipping method | Display |
 | --- | --- |
@@ -53,7 +53,7 @@ The legacy Orders page includes a sortable **Shipping** column in each order lis
 | First Class / 1st Class, including Signed For | **1st** |
 | Second Class / 2nd Class, including Signed For | **2nd** |
 
-Other services retain their names; missing methods show `—`. Click **Shipping** to toggle ascending/descending groups in the order **SD → 24 → 48 → 1st → 2nd**, or its reverse. Sorting covers all filtered orders, including rows outside the visible viewport. The native Paid date, Sent date, and Buyer sort controls remain available.
+Other services retain their names; missing methods show `—` and remain last in every mode. Click **Shipping** to cycle **A–Z**, **Z–A**, and **Fastest first**; the header shows the active mode. Text sorting uses the displayed labels in natural text order. Speed sorting follows **SD → 24 → 1st → 48 → 2nd**, followed by other services. Sorting covers all filtered orders, including rows outside the visible viewport. The native Paid date, Sent date, and Buyer sort controls remain available.
 
 The adapter extends the existing React virtualized table and reuses a native shipping column when present. It preserves the site's filters, selections, and row actions. This feature changes the browser display and does not send order updates.
 
@@ -64,8 +64,9 @@ The adapter extends the existing React virtualized table and reuses a native shi
 | **Stay on Legacy App** | On | Cancel cancelable navigation from the legacy app to the new app's exact `/login-redirect` path. Other destinations remain available. |
 | **Allow stock refresh during cooldown** | Off | Unlock the original **Refresh Stock** control on the legacy **Your Stock** page while its local one-hour timer is active. Turning it off restores native disabled state. |
 | **Automatically refresh the order list after native tracking, packed, or sent changes** | On | Reload orders after successful native saves without resetting workflow, filters, or search. |
+| **Show sortable Shipping column** | On | Enhance legacy order lists with abbreviated shipping methods and name/speed sorting. Changes apply immediately without a page reload. Turning it off restores the native table and returns an active Shipping sort to Paid date. |
 
-Preferences are stored with Tampermonkey's `GM_getValue`/`GM_setValue` and synchronized between open legacy and new-domain tabs. You can change **Stay on Legacy App** on the new domain and it takes effect on the legacy domain immediately. Existing local preferences are migrated; local storage is a fallback when userscript storage is unavailable. Preferences do not transfer to another browser installation.
+Preferences are stored with Tampermonkey's `GM_getValue`/`GM_setValue` and synchronized between open legacy and new-domain tabs. You can change **Stay on Legacy App** and **Show sortable Shipping column** on the new domain and they take effect on the legacy domain immediately. Existing local preferences are migrated; local storage is a fallback when userscript storage is unavailable. Preferences do not transfer to another browser installation.
 
 The cooldown switch and manual menu action call the native button's existing React event handler once, preserving the site's stock hydration, local-edit confirmation, loading view, and errors. There is no polling refresh schedule or automatic retry. A successful request does not establish that Cardmarket generated a new export instead of reusing cached data. The button adapter supports both disabled buttons and `aria-disabled` menuitems; if the site's event binding changes, it fails closed.
 
@@ -102,9 +103,9 @@ npm run check
 npm test
 ```
 
-The suite has 61 dependency-free checks and three optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling. Mixed-label regressions cover page isolation, normal untracked skips, preserved existing tracking, genuine conflicts, and rejecting empty writes. Shipping-column checks cover abbreviation variants, both sort directions, full-dataset virtualization, native callbacks, existing-column reuse, and excluding article grids.
+The suite has 66 dependency-free checks and three optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling. Mixed-label regressions cover page isolation, normal untracked skips, preserved existing tracking, genuine conflicts, and rejecting empty writes. Shipping-column checks cover abbreviation variants, the three-mode sort cycle, the requested speed order, full-dataset virtualization, native callbacks, existing-column reuse, and excluding article grids. Setting checks cover default-on behavior, immediate native-table and sort restoration, preserved selection/filters, saved preferences, and cross-tab synchronization.
 
-Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply all three PDFs and their private expectation files to run all 64 checks:
+Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply all three PDFs and their private expectation files to run all 69 checks:
 
 ```sh
 LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' MIXED_LABEL_PDF='/private/path/mixed-labels.pdf' MIXED_LABEL_EXPECTATIONS='/private/path/mixed-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test

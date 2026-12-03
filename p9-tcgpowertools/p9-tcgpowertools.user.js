@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P9 TCGPowerTools
 // @namespace    local.p9.tcgpowertools
-// @version      1.3.0
-// @description  P9 tools for TCG PowerTools: label tracking import, stock cooldown control, native refresh, and legacy redirect protection.
+// @version      1.3.2
+// @description  P9 tools for TCG PowerTools: label tracking import, sortable shipping column, stock cooldown control, native refresh, and legacy redirect protection.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-tcgpowertools
 // @match        https://app.tcgpowertools.com/*
 // @match        https://new.tcgpowertools.com/*
@@ -20,11 +20,12 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.3.2';
   const TOOL_NAME = 'P9 TCGPowerTools';
   const AUTO_REFRESH_KEY = 'p9.tcg.tracking.autoRefresh';
   const STOCK_COOLDOWN_KEY = 'p9.tcg.tools.stockCooldownBypass';
   const STAY_LEGACY_KEY = 'p9.tcg.tools.stayOnLegacy';
+  const SHIPPING_COLUMN_KEY = 'p9.tcg.tools.shippingColumn';
   const LEGACY_ORIGIN = 'https://app.tcgpowertools.com';
   const NEW_ORIGIN = 'https://new.tcgpowertools.com';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
@@ -226,18 +227,30 @@
         : /\btracked\s*48\b/i.test(name) ? '48'
           : /\b(?:1st|first)\s+class\b/i.test(name) ? '1st'
             : /\b(?:2nd|second)\s+class\b/i.test(name) ? '2nd' : name || '—';
-    const priority = ['SD', '24', '48', '1st', '2nd'].indexOf(label);
+    const priority = ['SD', '24', '1st', '48', '2nd'].indexOf(label);
     return { name, label, priority: priority >= 0 ? priority : name ? 5 : 6 };
   }
 
-  function sortShippingOrders(rows, direction = 'ASC') {
-    const sign = direction === 'DESC' ? -1 : 1;
+  function sortShippingOrders(rows, mode = 'ASC') {
+    const sign = mode === 'DESC' ? -1 : 1;
     return rows.map((row, index) => ({ row, index, shipping: shippingMethodInfo(row?.shippingMethod) }))
-      .sort((a, b) => sign * (a.shipping.priority - b.shipping.priority
-        || (a.shipping.priority === 5 ? a.shipping.name.localeCompare(b.shipping.name, 'en', { sensitivity: 'base', numeric: true }) : 0))
-        || a.index - b.index)
+      .sort((a, b) => {
+        // Missing methods stay last in every mode; equal labels keep row order.
+        if (!a.shipping.name || !b.shipping.name) return Number(!!b.shipping.name) - Number(!!a.shipping.name) || a.index - b.index;
+        const text = a.shipping.label.localeCompare(b.shipping.label, 'en', { sensitivity: 'base', numeric: true });
+        const comparison = mode === 'SPEED'
+          ? a.shipping.priority - b.shipping.priority || (a.shipping.priority === 5 ? text : 0)
+          : sign * text;
+        return comparison || a.index - b.index;
+      })
       .map(({ row }) => row);
   }
+
+  const SHIPPING_SORTS = [
+    { key: 'p9ShippingNameAsc', mode: 'ASC', label: 'A–Z ↑', direction: 'ASC' },
+    { key: 'p9ShippingNameDesc', mode: 'DESC', label: 'Z–A ↓', direction: 'DESC' },
+    { key: 'p9ShippingSpeed', mode: 'SPEED', label: 'Fastest first', direction: 'ASC' },
+  ];
 
   function orderShippingTableProps(props, jsx) {
     // The article grid uses the same class. Match the order columns as well.
@@ -245,13 +258,23 @@
       || !Array.isArray(props.children) || typeof props.rowGetter !== 'function'
       || typeof props.sort !== 'function' || !Number.isSafeInteger(props.rowCount) || props.rowCount < 0) return props;
     const columns = props.children.filter(Boolean);
+    if (columns.some(column => column.key === 'p9-order-shipping' && column.props?.dataKey === 'p9ShippingMethod')) return props;
     const template = columns.find((column) => column.props?.dataKey === 'datePaid');
     const buyer = columns.findIndex((column) => column.props?.dataKey === 'buyer');
     if (!template || buyer < 0 || (props.rowCount && props.rowGetter({ index: 0 })?.idOrder == null)) return props;
+    let active = SHIPPING_SORTS.findIndex(sort => sort.key === props.sortBy);
+    // Adopt an already-selected shipping sort from the native app or v1.3.0.
+    if (active < 0 && ['shippingMethod', 'p9ShippingMethod'].includes(props.sortBy)) active = props.sortDirection === 'DESC' ? 1 : 0;
     const existing = columns.findIndex((column) => ['shippingMethod', 'p9ShippingMethod'].includes(column.props?.dataKey));
     const shipping = jsx(template.type, {
       ...(existing >= 0 ? columns[existing].props : {}),
       label: 'Shipping', dataKey: 'p9ShippingMethod', width: 110, minWidth: 110, flexGrow: 0, flexShrink: 0, disableSort: false,
+      headerRenderer: () => jsx('span', {
+        title: 'Click to cycle: name A–Z → name Z–A → speed (SD → 24 → 1st → 48 → 2nd).',
+        style: { display: 'inline-flex', flexDirection: 'column', lineHeight: 1.2 },
+        children: [jsx('span', { children: 'Shipping' }, 'label'), active < 0 ? null
+          : jsx('small', { style: { fontSize: 10, fontWeight: 400 }, children: SHIPPING_SORTS[active].label }, 'mode')],
+      }),
       cellRenderer: ({ rowData }) => {
         const info = shippingMethodInfo(rowData?.shippingMethod);
         return jsx('span', { title: info.name, children: info.label });
@@ -259,13 +282,20 @@
     }, 'p9-order-shipping');
     if (existing >= 0) columns[existing] = shipping;
     else columns.splice(buyer + 1, 0, shipping);
-    const next = { ...props, children: columns };
-    if (['shippingMethod', 'p9ShippingMethod'].includes(props.sortBy)) {
+    const next = { ...props, children: columns, sort: (value) => {
+      if (value.sortBy !== 'p9ShippingMethod') return props.sort(value);
+      // Encode the mode in the native sort key: its two-way direction toggle
+      // cannot represent the additional speed mode. Other columns pass through.
+      const sort = SHIPPING_SORTS[(active + 1) % SHIPPING_SORTS.length];
+      return props.sort({ ...value, sortBy: sort.key, sortDirection: sort.direction });
+    } };
+    if (active >= 0) {
       next.sortBy = 'p9ShippingMethod';
+      next.sortDirection = SHIPPING_SORTS[active].direction;
       // Sort the full filtered data, not just the currently mounted virtual rows.
       // A separate sort key lets the native header retain its direction state
       // without running the site's in-place shipping-name sort.
-      const sorted = sortShippingOrders(Array.from({ length: props.rowCount }, (_, index) => props.rowGetter({ index })), props.sortDirection);
+      const sorted = sortShippingOrders(Array.from({ length: props.rowCount }, (_, index) => props.rowGetter({ index })), SHIPPING_SORTS[active].mode);
       next.rowGetter = ({ index }) => sorted[index];
     }
     return next;
@@ -300,6 +330,7 @@
   let stockIdentity;
   let shippingAdapterInstalled = false;
   let shippingAdapterWarned = false;
+  let shippingTableProps;
   let lastRoute = '';
   let stockMessage = 'Use the native stock refresh even while its browser cooldown is active.';
   const unlockedStockButtons = new Map();
@@ -317,11 +348,12 @@
   autoRefresh = readPreference(AUTO_REFRESH_KEY, true);
   let stockCooldownBypass = readPreference(STOCK_COOLDOWN_KEY, false);
   let stayOnLegacy = readPreference(STAY_LEGACY_KEY, true);
+  let shippingColumn = readPreference(SHIPPING_COLUMN_KEY, true);
   let statusText = 'Choose a shipping label PDF, review the matched orders, then add tracking.';
   let statusError = false;
   const outcomes = new Map();
 
-  function preferences() { return { autoRefresh, stockCooldownBypass, stayOnLegacy }; }
+  function preferences() { return { autoRefresh, stockCooldownBypass, stayOnLegacy, shippingColumn }; }
 
   function applyPreference(key, value) {
     if (key === AUTO_REFRESH_KEY) {
@@ -330,17 +362,23 @@
       else if (refreshNeeded) scheduleRefresh();
     } else if (key === STOCK_COOLDOWN_KEY) stockCooldownBypass = value;
     else if (key === STAY_LEGACY_KEY) stayOnLegacy = value;
+    else if (key === SHIPPING_COLUMN_KEY && shippingColumn !== value) {
+      shippingColumn = value;
+      if (shippingColumn && !shippingAdapterInstalled) installOrderShippingColumn();
+      else refreshOrderShippingTable();
+    }
     if (ui) {
       ui.querySelector('#auto').checked = autoRefresh;
       ui.querySelector('#stock-cooldown').checked = stockCooldownBypass;
       ui.querySelector('#stay-legacy').checked = stayOnLegacy;
+      ui.querySelector('#shipping-column').checked = shippingColumn;
     }
     stockIdentity = null;
     void syncStockGate();
   }
 
   function setPreference(key, value) {
-    if (![AUTO_REFRESH_KEY, STOCK_COOLDOWN_KEY, STAY_LEGACY_KEY].includes(key) || typeof value !== 'boolean') throw new Error('Unknown preference.');
+    if (![AUTO_REFRESH_KEY, STOCK_COOLDOWN_KEY, STAY_LEGACY_KEY, SHIPPING_COLUMN_KEY].includes(key) || typeof value !== 'boolean') throw new Error('Unknown preference.');
     let saved = false;
     if (typeof GM_setValue === 'function') { GM_setValue(key, value); saved = true; }
     try { page.localStorage.setItem(key, String(value)); saved = true; } catch { /* Shared storage can still work. */ }
@@ -351,7 +389,7 @@
   }
 
   if (typeof GM_addValueChangeListener === 'function') {
-    for (const key of [AUTO_REFRESH_KEY, STOCK_COOLDOWN_KEY, STAY_LEGACY_KEY]) GM_addValueChangeListener(key, (name, old, value) => {
+    for (const key of [AUTO_REFRESH_KEY, STOCK_COOLDOWN_KEY, STAY_LEGACY_KEY, SHIPPING_COLUMN_KEY]) GM_addValueChangeListener(key, (name, old, value) => {
       if (typeof value === 'boolean') applyPreference(name, value);
     });
   }
@@ -420,7 +458,7 @@
   }
 
   function installOrderShippingColumn() {
-    if (shippingAdapterInstalled || location.origin !== LEGACY_ORIGIN || !/^\/orders(?:\/|$)/.test(location.pathname)
+    if (!shippingColumn || shippingAdapterInstalled || location.origin !== LEGACY_ORIGIN || !/^\/orders(?:\/|$)/.test(location.pathname)
       || !document.querySelector('.ReactVirtualized__Table.picking-table')) return;
     try {
       const modules = new Set(loadedExports(findRuntime()).filter((value) => {
@@ -433,7 +471,12 @@
           const render = module[key];
           module[key] = function (type, props, ...args) {
             let enhanced = props;
-            try { enhanced = orderShippingTableProps(props, render); }
+            try {
+              if (shippingColumn) {
+                enhanced = orderShippingTableProps(props, render);
+                if (enhanced !== props) shippingTableProps = props;
+              }
+            }
             catch (error) {
               if (!shippingAdapterWarned) console.warn('[P9 TCGPowerTools] Shipping column unavailable; preserving the native table.', error);
               shippingAdapterWarned = true;
@@ -443,15 +486,23 @@
           shippingAdapterInstalled = true;
         }
       }
-      if (shippingAdapterInstalled && /^\/orders(?:\/|$)/.test(location.pathname)) {
-        // Re-render an already mounted table without changing filters, selection,
-        // order records, or the current row order. Later renders use the adapter.
-        try {
-          const state = findStore().getState();
-          if (Array.isArray(state.filteredOrders) && typeof state.setFilteredOrders === 'function') state.setFilteredOrders([...state.filteredOrders]);
-        } catch { /* The first native order render will pick up the adapter. */ }
-      }
+      if (shippingAdapterInstalled) refreshOrderShippingTable();
     } catch { /* Retry on native DOM/navigation updates while the app loads. */ }
+  }
+
+  function refreshOrderShippingTable() {
+    if (location.origin !== LEGACY_ORIGIN || !/^\/orders(?:\/|$)/.test(location.pathname)) return;
+    try {
+      // The custom sort key has no native column after disabling the enhancement.
+      // Let the site's own Paid date action restore a usable native sort state.
+      if (!shippingColumn && /^p9Shipping/.test(shippingTableProps?.sortBy || '')) {
+        shippingTableProps.sort({ sortBy: 'datePaid', sortDirection: 'ASC' });
+      }
+      if (!shippingColumn) shippingTableProps = undefined;
+      // Re-render locally without refetching orders or resetting filters/selection.
+      const state = findStore().getState();
+      if (Array.isArray(state.filteredOrders) && typeof state.setFilteredOrders === 'function') state.setFilteredOrders([...state.filteredOrders]);
+    } catch { /* The next native order render will use the saved preference. */ }
   }
 
   async function request(path, { method = 'GET', body } = {}) {
@@ -868,6 +919,7 @@
           <label class="setting"><input id="stock-cooldown" type="checkbox"><span>Allow stock refresh during cooldown<small>Unlock the native Refresh Stock button on the legacy Your Stock page. Uses the site's own loading, confirmation and error handling. Disabled by default.</small></span></label>
           <p id="stock-status" class="muted" role="status" aria-live="polite"></p>
           <label class="setting"><input id="auto" type="checkbox"><span>Automatically refresh the order list after native tracking, packed, or sent changes<small>Keep orders up to date after using the site's own tracking and status actions.</small></span></label>
+          <label class="setting"><input id="shipping-column" type="checkbox"><span>Show sortable Shipping column<small>Click Shipping to cycle name A–Z, name Z–A, and fastest first (SD → 24 → 1st → 48 → 2nd). Enabled by default. Changes apply immediately; turning this off restores the native table.</small></span></label>
           <p id="settings-status" class="muted" role="status" aria-live="polite">Changes are saved automatically for this script.</p>
         </section>
       </dialog>`;
@@ -901,9 +953,11 @@
     ui.querySelector('#auto').checked = autoRefresh;
     ui.querySelector('#stock-cooldown').checked = stockCooldownBypass;
     ui.querySelector('#stay-legacy').checked = stayOnLegacy;
+    ui.querySelector('#shipping-column').checked = shippingColumn;
     ui.querySelector('#auto').addEventListener('change', (event) => setPreference(AUTO_REFRESH_KEY, event.target.checked));
     ui.querySelector('#stock-cooldown').addEventListener('change', (event) => setPreference(STOCK_COOLDOWN_KEY, event.target.checked));
     ui.querySelector('#stay-legacy').addEventListener('change', (event) => setPreference(STAY_LEGACY_KEY, event.target.checked));
+    ui.querySelector('#shipping-column').addEventListener('change', (event) => setPreference(SHIPPING_COLUMN_KEY, event.target.checked));
     ui.querySelector('#stock-status').textContent = stockMessage;
     const newDomain = location.origin === NEW_ORIGIN;
     ui.querySelector('#new-domain-note').hidden = !newDomain;
