@@ -141,7 +141,18 @@ test('an untracked label cannot overwrite existing tracking and still exposes ge
   const mismatch = matchLabels([untracked], [order({ pt: { picking: { pickingId: 'B04' } } })])[0];
   assert.equal(mismatch.noTracking, false);
   assert.match(mismatch.reason, /PID mismatch/);
-  assert.match(matchLabels([untracked], [])[0].reason, /not found/);
+});
+
+test('untracked labels remain normal skips when the account order list does not contain the order', () => {
+  const untracked = matchLabels([label({ trackingNumber: '' })], [])[0];
+  assert.equal(untracked.noTracking, true);
+  assert.equal(untracked.eligible, false);
+  assert.equal(untracked.same, false);
+  assert.match(untracked.reason, /No tracking number/);
+  const tracked = matchLabels([label()], [])[0];
+  assert.equal(tracked.noTracking, false);
+  assert.equal(tracked.eligible, false);
+  assert.match(tracked.reason, /not found/);
 });
 
 test('conflicting tracked and untracked labels for one order remain blocked', () => {

@@ -4,6 +4,11 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-03
 
+### P9 TCGPowerTools — 1.2.5
+
+- Keep valid untracked labels as normal `No tracking number` skips when the current account's order list does not contain the order. Continue validating tracked-order matches and known PID conflicts.
+- Add a regression for untracked labels absent from the account's order list, as observed during browser validation.
+
 ### P9 TCGPowerTools — 1.2.4
 
 - Recognize labels without a tracking number as normal untracked labels while retaining their PID and Cardmarket order ID.

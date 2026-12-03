@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 TCGPowerTools
 // @namespace    local.p9.tcgpowertools
-// @version      1.2.4
+// @version      1.2.5
 // @description  P9 tools for TCG PowerTools: label tracking import, stock cooldown control, native refresh, and legacy redirect protection.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-tcgpowertools
 // @match        https://app.tcgpowertools.com/*
@@ -20,7 +20,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.2.4';
+  const VERSION = '1.2.5';
   const TOOL_NAME = 'P9 TCGPowerTools';
   const AUTO_REFRESH_KEY = 'p9.tcg.tracking.autoRefresh';
   const STOCK_COOLDOWN_KEY = 'p9.tcg.tools.stockCooldownBypass';
@@ -105,9 +105,14 @@
     const rows = labels.map((label) => {
       const row = { ...label, eligible: false, same: false, noTracking: false, existing: '', reason: label.error || '', order: null };
       if (row.reason) return row;
+      // Untracked labels are normal skips even before their orders are available.
+      if (!label.trackingNumber) {
+        row.noTracking = true;
+        row.reason = 'No tracking number; skipped.';
+      }
       const candidates = byId.get(label.cardmarketOrderId) || [];
       if (candidates.length !== 1) {
-        row.reason = candidates.length ? 'Duplicate order ID; blocked.' : 'This Cardmarket order ID was not found in the current account.';
+        if (!row.noTracking) row.reason = candidates.length ? 'Duplicate order ID; blocked.' : 'This Cardmarket order ID was not found in the current account.';
         return row;
       }
       row.order = candidates[0];
@@ -115,14 +120,11 @@
       row.existing = effectiveTracking(row.order);
       row.snapshot = trackingValues(row.order).join(' / ');
       if (pid !== label.orderCode) {
+        row.noTracking = false;
         row.reason = `PID mismatch: PDF ${label.orderCode}, order ${pid || 'not set'}.`;
         return row;
       }
-      if (!label.trackingNumber) {
-        row.noTracking = true;
-        row.reason = 'No tracking number; skipped.';
-        return row;
-      }
+      if (row.noTracking) return row;
       row.same = row.existing === label.trackingNumber;
       if (row.same) row.reason = 'Already matches; no update needed.';
       else if (row.existing && !allowOverwrite) row.reason = 'Different tracking exists. Enable overwrite to select this order.';
