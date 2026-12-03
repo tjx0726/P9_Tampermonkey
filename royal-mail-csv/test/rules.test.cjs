@@ -74,14 +74,16 @@ const serviceCases = [
   ['UK Standard Large Letter (2nd Class)', '50', 'BPL2', '0.1', 'Letter'],
   ['UK Standard Large Letter (2nd Class)', '51', 'BPL2', '0.3', 'Large letter'],
   ['UK Standard Large Letter (2nd Class)', '', 'BPL2', '0.1', 'Letter'],
+  ['UK Standard Large Letter (2nd Class) (Online)', '50', 'BPL2', '0.1', 'Letter'],
+  ['UK Standard Large Letter (2nd Class) (Online)', '51', 'BPL2', '0.3', 'Large letter'],
   ['UK Standard Letter (1st Class)', '1', 'BPL1', '0.1', 'Letter'],
   ['UK Standard Large Letter (1st Class)', '75', 'BPL1', '0.1', 'Letter'],
-  ['UK Signed Large Letter (2nd Class Signed For)', '1', 'TRS48', '0.1', 'Large letter'],
-  ['UK Signed Large Letter (1st Class Signed For)', '1', 'TRN24', '0.1', 'Large letter'],
+  ['UK Signed Large Letter (2nd Class Signed For)', '1', 'BPR2', '0.1', 'Letter'],
+  ['UK Signed Large Letter (1st Class Signed For)', '1', 'BPR1', '0.1', 'Letter'],
   ['Tracked 48 (Real Tracked Service)', '1', 'TRS48', '0.1', 'Large letter'],
   ['Tracked 48 LBT (Real Tracked Service)', '1', 'TRS48', '0.1', 'Large letter'],
   ['UK Confirmed Large Letter (2nd Class Signed For)', '1', 'TRS48', '0.1', 'Large letter'],
-  ['UK Signed Large Letter (2nd Class Signed For) (Online)', '1', 'TRS48', '0.1', 'Large letter'],
+  ['UK Signed Large Letter (2nd Class Signed For) (Online)', '1', 'BPR2', '0.1', 'Letter'],
   ['Tracked 24 (Real Tracked Service)', '1', 'TRN24', '0.1', 'Large letter'],
   ['Special Delivery 1PM insured for 750 GBP', '1', 'SD1', '0.1', 'Large letter'],
 ];
@@ -154,6 +156,27 @@ test('Reprocessing a processed CSV keeps one reference and SKU column with stabl
   assert.equal(second.headers.filter(header => header === 'SKU').length, 1);
 });
 
+test('Order dates retain the source calendar day without the time or UTC conversion', () => {
+  const dateBought = '2026-12-03T00:18:15+0100';
+  const datePaid = '2026-12-03T10:19:00+0100';
+  const result = processCsv(input([{ dateBought, datePaid }], [...HEADERS, 'dateBought', 'datePaid']));
+  const [row] = objects(result);
+  assert.equal(row.dateBought, '2026/12/03');
+  assert.equal(row.datePaid, datePaid);
+});
+
+test('Date-only output and blank dates survive repeated processing', () => {
+  const result = processCsv(input([{ dateBought: '2026/12/03' }, { dateBought: '' }], [...HEADERS, 'dateBought']));
+  assert.deepEqual(objects(result).map((row) => row.dateBought), ['2026/12/03', '']);
+  assert.deepEqual(processCsv(result.csv).rows, result.rows);
+});
+
+test('Disabling shipping preparation preserves the source order timestamp', () => {
+  const dateBought = '2026-12-03T12:00:00+0000';
+  const result = processCsv(input([{ dateBought }], [...HEADERS, 'dateBought']), { convertServices: false });
+  assert.equal(objects(result)[0].dateBought, dateBought);
+});
+
 test('Unmatched methods remain blank and generate a warning without guessing', () => {
   const headers = [...HEADERS, 'serviceCode', 'weight', 'format', 'new_reference'];
   const result = processCsv(input([{
@@ -211,7 +234,7 @@ test('Zero retained rows still produce a valid header-only CSV with an explicit 
 
 test('TRN24 uses Large letter without a format warning; emptied addresses still warn', () => {
   const result = processCsv(input([{
-    shippingMethod: 'UK Signed Large Letter (1st Class Signed For)', shippingAddressName: '李😀',
+    shippingMethod: 'Tracked 24 (Real Tracked Service)', shippingAddressName: '李😀',
   }]));
   assert.equal(objects(result)[0].format, 'Large letter');
   assert.doesNotMatch(result.warnings.join(' '), /format/);

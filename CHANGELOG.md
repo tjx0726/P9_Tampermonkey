@@ -2,6 +2,17 @@
 
 Versions are tracked separately for each userscript. Update checks use the `@version` in the userscript header.
 
+## 2026-12-03
+
+### royal-mail-csv — 1.1.4
+
+- Use the `Letter` format for first- and second-class Signed For, including the second-class Online name. Use `BPR1` and `BPR2` for the respective Signed For services.
+
+### royal-mail-csv — 1.1.3
+
+- Recognise `UK Standard Large Letter (2nd Class) (Online)` as `BPL2` and apply the existing Second Class size and weight rules based on article count.
+- Convert `dateBought` to `YYYY/MM/DD` for the Click & Drop `YYYYMMDD` import setting. Preserve the source calendar date.
+
 ## 2026-11-19
 
 ### TCG PowerTools - Stay on Legacy App — 1.2.3 migration (deprecated)

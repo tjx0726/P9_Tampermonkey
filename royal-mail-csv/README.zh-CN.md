@@ -3,7 +3,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-在 [Royal Mail Click & Drop](https://business.parcel.royalmail.com/) 页面右下角添加 **Process CSV** 按钮，将 TCGPowerTools 导出的 CSV 在浏览器中处理并下载。当前版本：**1.1.2**。脚本界面为英文。
+在 [Royal Mail Click & Drop](https://business.parcel.royalmail.com/) 页面右下角添加 **Process CSV** 按钮，将 TCGPowerTools 导出的 CSV 在浏览器中处理并下载。当前版本为 **1.1.4**。脚本界面为英文。
 
 [安装脚本](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/royal-mail-csv/royal-mail-csv.user.js) · [脚本源码](royal-mail-csv.user.js) · [更新记录](../CHANGELOG.md) · [返回脚本目录](../README.md)
 <!-- readme-skill:end hero -->
@@ -39,14 +39,15 @@ CSV 在当前浏览器内处理；脚本不会上传客户数据、提交订单�
 <!-- readme-skill:end usage -->
 
 <!-- readme-skill:begin mapping -->
-## 订单 reference 与面单 SKU
+## 订单日期、reference 与面单 SKU
 
 | 输出列 | 内容 | 示例 | Royal Mail 导入映射 |
 | --- | --- | --- | --- |
+| `dateBought` | 去掉时间后的原始日历日期 | `2026/12/03` | Order information → Date |
 | `new_reference` | Cardmarket 的 `idOrder`，以文本保留 | `001234` | Order information → Order reference |
 | `SKU` | `PID (articles)` | `A17 (20)` | Product information → Identifier (SKU) |
 
-首次导入时，将新增 `SKU` 列映射到 **Identifier (SKU)**；保持 `new_reference` 映射到 **Order reference**。原始的 `PID`、`articles` 和 `idOrder` 列仍会保留。
+将 **Date format** 设为 **YYYYMMDD**，并把 `dateBought` 映射到 **Date**。将 `new_reference` 映射到 **Order reference**，将 `SKU` 映射到 **Identifier (SKU)**。原始的 `PID`、`articles` 和 `idOrder` 列仍会保留。
 
 在 Royal Mail 的 **Settings → Label format** 中启用 **Include product identifiers (SKUs) on label**，并保存。打印字段和格式限制可查阅 [Royal Mail 标签说明](https://help.parcel.royalmail.com/hc/en-gb/articles/115004866953-Choosing-your-label-format) 和 [CSV 字段规格](https://help.parcel.royalmail.com/hc/en-gb/articles/360000250093-Order-Import-spreadsheet-field-specifications)。脚本不会自动修改账户设置或重写已有订单及面单。
 
@@ -60,7 +61,7 @@ CSV 在当前浏览器内处理；脚本不会上传客户数据、提交订单�
 
 - **Remove orders with issues**：只保留 `issues` 为空、缺失值或严格等于 `[]` 的订单。
 - **Remove non-ASCII characters from addresses**：清理姓名、附加地址、街道、城市和邮编中的非 ASCII 字符。字符直接删除，不作转写，例如 `José` 会变成 `Jos`。
-- **Prepare shipping services, reference and SKU**：生成或覆盖 `serviceCode`、`weight`、`format`、`new_reference` 和 `SKU`。关闭该选项可保留已有生成列的内容；缺失值清理仍然执行。
+- **Prepare services, reference, SKU and order date** 生成或覆盖 `serviceCode`、`weight`、`format`、`new_reference` 和 `SKU`，并将 ISO 格式的 `dateBought` 转换为 `YYYY/MM/DD`。关闭此选项会保留已有列值和原始订单时间。缺失值清理仍会执行。
 
 保留原始列顺序和其他字段，新生成列在不存在时追加。字段按文本读取，保留订单号、电话、邮编和数量中的前导零；清空与原处理规则一致的缺失值字符串。
 
@@ -69,16 +70,20 @@ CSV 在当前浏览器内处理；脚本不会上传客户数据、提交订单�
 | UK Standard Letter (2nd Class) | 全部 | BPL2 | 0.1 | Letter |
 | UK Standard Large Letter (2nd Class) | articles > 50 | BPL2 | 0.3 | Large letter |
 | UK Standard Large Letter (2nd Class) | 其他有效数量或空值 | BPL2 | 0.1 | Letter |
+| UK Standard Large Letter (2nd Class) (Online) | articles > 50 | BPL2 | 0.3 | Large letter |
+| UK Standard Large Letter (2nd Class) (Online) | 其他有效数量或空值 | BPL2 | 0.1 | Letter |
 | UK Standard Letter (1st Class) | 全部 | BPL1 | 0.1 | Letter |
 | UK Standard Large Letter (1st Class) | 全部 | BPL1 | 0.1 | Letter |
-| UK Signed Large Letter (2nd Class Signed For) | 全部 | TRS48 | 0.1 | Large letter |
-| UK Signed Large Letter (1st Class Signed For) | 全部 | TRN24 | 0.1 | Large letter |
+| UK Signed Large Letter (2nd Class Signed For) | 全部 | BPR2 | 0.1 | Letter |
+| UK Signed Large Letter (1st Class Signed For) | 全部 | BPR1 | 0.1 | Letter |
 | Tracked 48 (Real Tracked Service) | 全部 | TRS48 | 0.1 | Large letter |
 | Tracked 48 LBT (Real Tracked Service) | 全部 | TRS48 | 0.1 | Large letter |
 | UK Confirmed Large Letter (2nd Class Signed For) | 全部 | TRS48 | 0.1 | Large letter |
-| UK Signed Large Letter (2nd Class Signed For) (Online) | 全部 | TRS48 | 0.1 | Large letter |
+| UK Signed Large Letter (2nd Class Signed For) (Online) | 全部 | BPR2 | 0.1 | Letter |
 | Tracked 24 (Real Tracked Service) | 全部 | TRN24 | 0.1 | Large letter |
 | Special Delivery 1PM insured for 750 GBP | 全部 | SD1 | 0.1 | Large letter |
+
+两种二等标准大信封名称都按 P9 的 50 件分界规则选择包裹格式。将 `format` 映射到 **Package Size**，将 `serviceCode` 映射到 **Service code**。可查阅 [Royal Mail 导入字段规格](https://help.parcel.royalmail.com/hc/en-gb/articles/360000250093-Order-Import-spreadsheet-field-specifications)及[商业账户服务代码](https://help.parcel.royalmail.com/hc/en-gb/articles/360000935633-Royal-Mail-service-codes-Online-Business-Customers)。
 
 无法匹配的邮寄方式会留下空白的服务、重量和格式，并显示警告；导入前应检查这些订单。所有订单被过滤时，可下载仅含列名的 CSV，界面会显示警告。
 <!-- readme-skill:end rules -->
@@ -93,7 +98,5 @@ npm run check
 npm test
 ```
 
-`test/rules.test.cjs` 包含 41 项回归测试，覆盖 CSV 解析、筛选、地址清理、服务映射、独立 reference 与 SKU、缺失数据和重复处理等场景。`test/fixtures/orders.csv` 仅包含虚构订单。
-
-1.1.2 将文档、脚本描述和界面副标题中的 CSV 来源统一为 TCGPowerTools，CSV 处理规则保持不变。
+`test/rules.test.cjs` 包含 46 项回归测试，覆盖 CSV 解析、筛选、地址清理、服务映射、订单日期、独立 reference 与 SKU、缺失数据和重复处理等场景。`test/fixtures/orders.csv` 仅包含虚构订单。
 <!-- readme-skill:end development -->

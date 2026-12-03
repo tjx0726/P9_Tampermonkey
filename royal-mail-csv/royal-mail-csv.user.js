@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Royal Mail CSV Processor
 // @namespace    https://github.com/tjx0726/p9_cm_script
-// @version      1.1.2
+// @version      1.1.4
 // @description  Process TCGPowerTools CSV exports for Royal Mail and download a processed copy.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/royal-mail-csv
 // @updateURL    https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/royal-mail-csv/royal-mail-csv.user.js
@@ -16,7 +16,6 @@
   'use strict';
 
   // Business rules: p9_cm_script/main.py at 6281e2bb725665626f1fbf4528b72b22d22cd942.
-  // TRN24 format corrected to Large letter per owner instruction on 2026-11-19.
   // UK Confirmed 2nd Class Signed For uses the Tracked 48 LBT mapping per owner instruction.
   // Label reference is the Cardmarket order number; the SKU contains PID (articles).
   const ADDRESS_FIELDS = [
@@ -32,12 +31,12 @@
     ['UK Standard Letter (2nd Class)', ['BPL2', '0.1', 'Letter']],
     ['UK Standard Letter (1st Class)', ['BPL1', '0.1', 'Letter']],
     ['UK Standard Large Letter (1st Class)', ['BPL1', '0.1', 'Letter']],
-    ['UK Signed Large Letter (2nd Class Signed For)', ['TRS48', '0.1', 'Large letter']],
-    ['UK Signed Large Letter (1st Class Signed For)', ['TRN24', '0.1', 'Large letter']],
+    ['UK Signed Large Letter (2nd Class Signed For)', ['BPR2', '0.1', 'Letter']],
+    ['UK Signed Large Letter (1st Class Signed For)', ['BPR1', '0.1', 'Letter']],
     ['Tracked 48 (Real Tracked Service)', ['TRS48', '0.1', 'Large letter']],
     ['Tracked 48 LBT (Real Tracked Service)', ['TRS48', '0.1', 'Large letter']],
     ['UK Confirmed Large Letter (2nd Class Signed For)', ['TRS48', '0.1', 'Large letter']],
-    ['UK Signed Large Letter (2nd Class Signed For) (Online)', ['TRS48', '0.1', 'Large letter']],
+    ['UK Signed Large Letter (2nd Class Signed For) (Online)', ['BPR2', '0.1', 'Letter']],
     ['Tracked 24 (Real Tracked Service)', ['TRN24', '0.1', 'Large letter']],
     ['Special Delivery 1PM insured for 750 GBP', ['SD1', '0.1', 'Large letter']],
   ]);
@@ -160,9 +159,17 @@
         }
       }
       if (settings.convertServices) {
+        if (positions.has('dateBought')) {
+          const position = positions.get('dateBought');
+          const date = /^(\d{4})-(\d{2})-(\d{2})(?:T|\s|$)/.exec(row[position]);
+          if (date) row[position] = `${date[1]}/${date[2]}/${date[3]}`;
+        }
         const method = row[positions.get('shippingMethod')];
         let service = SERVICES.get(method);
-        if (method === 'UK Standard Large Letter (2nd Class)') {
+        if (
+          method === 'UK Standard Large Letter (2nd Class)' ||
+          method === 'UK Standard Large Letter (2nd Class) (Online)'
+        ) {
           const articles = Number(row[positions.get('articles')]);
           if (!Number.isFinite(articles)) {
             throw new Error(`Data record ${index + 1} has an invalid articles value. The postal format cannot be determined.`);
@@ -284,9 +291,9 @@
               <legend>Processing options</legend>
               <label><input type="checkbox" id="removeIssues" checked>Remove orders with issues</label>
               <label><input type="checkbox" id="cleanAddresses" checked>Remove non-ASCII characters from addresses</label>
-              <label><input type="checkbox" id="convertServices" checked>Prepare shipping services, reference and SKU</label>
+              <label><input type="checkbox" id="convertServices" checked>Prepare services, reference, SKU and order date</label>
             </fieldset>
-            <p class="hint">Royal Mail setup: map new_reference to Order reference and SKU to Identifier (SKU). Enable "Include product identifiers (SKUs) on label" in Label format settings.</p>
+            <p class="hint">In Royal Mail, use YYYYMMDD for the date format and map dateBought to Date, new_reference to Order reference and SKU to Identifier (SKU). Enable "Include product identifiers (SKUs) on label" in Label format settings.</p>
             <p class="status" role="status" aria-live="polite" hidden></p>
             <div class="result" hidden>
               <div class="counts"><span>Uploaded <strong id="inputCount"></strong></span><span>Kept <strong id="keptCount"></strong></span><span>Removed <strong id="removedCount"></strong></span></div>
