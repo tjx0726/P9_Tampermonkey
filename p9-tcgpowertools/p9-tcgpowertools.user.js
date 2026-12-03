@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 TCGPowerTools
 // @namespace    local.p9.tcgpowertools
-// @version      1.2.5
+// @version      1.3.0
 // @description  P9 tools for TCG PowerTools: label tracking import, stock cooldown control, native refresh, and legacy redirect protection.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-tcgpowertools
 // @match        https://app.tcgpowertools.com/*
@@ -20,7 +20,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.2.5';
+  const VERSION = '1.3.0';
   const TOOL_NAME = 'P9 TCGPowerTools';
   const AUTO_REFRESH_KEY = 'p9.tcg.tracking.autoRefresh';
   const STOCK_COOLDOWN_KEY = 'p9.tcg.tools.stockCooldownBypass';
@@ -219,7 +219,59 @@
     return { handler: props.onClick, props, disabled };
   }
 
-  const core = { normalizeTracking, parseLabelText, extractPdf, matchLabels, saveTracking, verifySaved, isOrderMutation, isLegacyRedirect, nativeStockHandler };
+  function shippingMethodInfo(method) {
+    const name = String(typeof method === 'string' ? method : method?.name || '').trim();
+    const label = /\bspecial\s+delivery\b/i.test(name) ? 'SD'
+      : /\btracked\s*24\b/i.test(name) ? '24'
+        : /\btracked\s*48\b/i.test(name) ? '48'
+          : /\b(?:1st|first)\s+class\b/i.test(name) ? '1st'
+            : /\b(?:2nd|second)\s+class\b/i.test(name) ? '2nd' : name || '—';
+    const priority = ['SD', '24', '48', '1st', '2nd'].indexOf(label);
+    return { name, label, priority: priority >= 0 ? priority : name ? 5 : 6 };
+  }
+
+  function sortShippingOrders(rows, direction = 'ASC') {
+    const sign = direction === 'DESC' ? -1 : 1;
+    return rows.map((row, index) => ({ row, index, shipping: shippingMethodInfo(row?.shippingMethod) }))
+      .sort((a, b) => sign * (a.shipping.priority - b.shipping.priority
+        || (a.shipping.priority === 5 ? a.shipping.name.localeCompare(b.shipping.name, 'en', { sensitivity: 'base', numeric: true }) : 0))
+        || a.index - b.index)
+      .map(({ row }) => row);
+  }
+
+  function orderShippingTableProps(props, jsx) {
+    // The article grid uses the same class. Match the order columns as well.
+    if (!props || !String(props.className || '').split(/\s+/).includes('picking-table')
+      || !Array.isArray(props.children) || typeof props.rowGetter !== 'function'
+      || typeof props.sort !== 'function' || !Number.isSafeInteger(props.rowCount) || props.rowCount < 0) return props;
+    const columns = props.children.filter(Boolean);
+    const template = columns.find((column) => column.props?.dataKey === 'datePaid');
+    const buyer = columns.findIndex((column) => column.props?.dataKey === 'buyer');
+    if (!template || buyer < 0 || (props.rowCount && props.rowGetter({ index: 0 })?.idOrder == null)) return props;
+    const existing = columns.findIndex((column) => ['shippingMethod', 'p9ShippingMethod'].includes(column.props?.dataKey));
+    const shipping = jsx(template.type, {
+      ...(existing >= 0 ? columns[existing].props : {}),
+      label: 'Shipping', dataKey: 'p9ShippingMethod', width: 110, minWidth: 110, flexGrow: 0, flexShrink: 0, disableSort: false,
+      cellRenderer: ({ rowData }) => {
+        const info = shippingMethodInfo(rowData?.shippingMethod);
+        return jsx('span', { title: info.name, children: info.label });
+      },
+    }, 'p9-order-shipping');
+    if (existing >= 0) columns[existing] = shipping;
+    else columns.splice(buyer + 1, 0, shipping);
+    const next = { ...props, children: columns };
+    if (['shippingMethod', 'p9ShippingMethod'].includes(props.sortBy)) {
+      next.sortBy = 'p9ShippingMethod';
+      // Sort the full filtered data, not just the currently mounted virtual rows.
+      // A separate sort key lets the native header retain its direction state
+      // without running the site's in-place shipping-name sort.
+      const sorted = sortShippingOrders(Array.from({ length: props.rowCount }, (_, index) => props.rowGetter({ index })), props.sortDirection);
+      next.rowGetter = ({ index }) => sorted[index];
+    }
+    return next;
+  }
+
+  const core = { normalizeTracking, parseLabelText, extractPdf, matchLabels, saveTracking, verifySaved, isOrderMutation, isLegacyRedirect, nativeStockHandler, shippingMethodInfo, sortShippingOrders, orderShippingTableProps };
   if (typeof module === 'object' && module.exports) {
     module.exports = core;
     return;
@@ -246,6 +298,8 @@
   let stockBusy = false;
   let stockGatePending = false;
   let stockIdentity;
+  let shippingAdapterInstalled = false;
+  let shippingAdapterWarned = false;
   let lastRoute = '';
   let stockMessage = 'Use the native stock refresh even while its browser cooldown is active.';
   const unlockedStockButtons = new Map();
@@ -363,6 +417,41 @@
       } catch { /* Ignore unrelated or inaccessible module exports. */ }
     }
     return values;
+  }
+
+  function installOrderShippingColumn() {
+    if (shippingAdapterInstalled || location.origin !== LEGACY_ORIGIN || !/^\/orders(?:\/|$)/.test(location.pathname)
+      || !document.querySelector('.ReactVirtualized__Table.picking-table')) return;
+    try {
+      const modules = new Set(loadedExports(findRuntime()).filter((value) => {
+        try { return typeof value?.jsx === 'function' && typeof value?.jsxs === 'function'; }
+        catch { return false; }
+      }));
+      for (const module of modules) {
+        for (const key of ['jsx', 'jsxs']) {
+          if (!Object.getOwnPropertyDescriptor(module, key)?.writable) continue;
+          const render = module[key];
+          module[key] = function (type, props, ...args) {
+            let enhanced = props;
+            try { enhanced = orderShippingTableProps(props, render); }
+            catch (error) {
+              if (!shippingAdapterWarned) console.warn('[P9 TCGPowerTools] Shipping column unavailable; preserving the native table.', error);
+              shippingAdapterWarned = true;
+            }
+            return render.call(this, type, enhanced, ...args);
+          };
+          shippingAdapterInstalled = true;
+        }
+      }
+      if (shippingAdapterInstalled && /^\/orders(?:\/|$)/.test(location.pathname)) {
+        // Re-render an already mounted table without changing filters, selection,
+        // order records, or the current row order. Later renders use the adapter.
+        try {
+          const state = findStore().getState();
+          if (Array.isArray(state.filteredOrders) && typeof state.setFilteredOrders === 'function') state.setFilteredOrders([...state.filteredOrders]);
+        } catch { /* The first native order render will pick up the adapter. */ }
+      }
+    } catch { /* Retry on native DOM/navigation updates while the app loads. */ }
   }
 
   async function request(path, { method = 'GET', body } = {}) {
@@ -835,6 +924,7 @@
     const updateRoute = () => {
       const route = `${location.origin}${location.pathname}`;
       if (route !== lastRoute) { lastRoute = route; stockIdentity = null; }
+      installOrderShippingColumn();
       void syncStockGate();
     };
     updateRoute();

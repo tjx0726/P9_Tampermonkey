@@ -2,11 +2,11 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-适用于 TCG PowerTools 的英文 Tampermonkey 工具。在旧版应用中导入 Royal Mail PDF 的 tracking，原生保存后刷新订单，并可解除库存刷新的冷却限制。已包含旧版跳转保护，且默认开启。
+适用于 TCG PowerTools 的英文 Tampermonkey 工具。在旧版应用中导入 Royal Mail PDF 的 tracking、提供可排序配送列、原生保存后刷新订单，并可解除库存刷新的冷却限制。已包含旧版跳转保护，且默认开启。
 
 | 域名 | 可用功能 |
 | --- | --- |
-| `app.tcgpowertools.com` | Tracking 导入、库存冷却控制、原生订单刷新和旧版跳转保护 |
+| `app.tcgpowertools.com` | Tracking 导入、可排序配送列、库存冷却控制、原生订单刷新和旧版跳转保护 |
 | `new.tcgpowertools.com` | 仅插件入口和共享设置；库存及 tracking 操作禁用 |
 
 ## 安装与更新
@@ -15,7 +15,7 @@
 2. 打开[安装脚本](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-tcgpowertools/p9-tcgpowertools.user.js)，确认安装或更新。
 3. 刷新任一支持的域名，点击右下角 **P9 TCGPowerTools**。
 
-当前版本：**1.2.5**。主目录为 `p9-tcgpowertools`，脚本文件为 `p9-tcgpowertools.user.js`，包名为 `p9-tcgpowertools`。脚本名称和 namespace 保持不变；主页及更新地址已切换到新目录。旧 Raw 地址保留完整的 1.2.1 迁移副本，已有安装更新后会跟随新地址。独立 **TCG PowerTools - Stay on Legacy App** 脚本已 deprecated，旧更新地址现通过完整的 1.2.3 副本将已有安装迁移至本插件；Tampermonkey 可能要求确认来源或权限变化。已安装合并插件时只保留一个启用副本，并停用仍存在的旧 tracking 副本。没有更新来源的粘贴或本地副本需通过上方链接安装一次，之后按 Tampermonkey 本地设置从 `main` 检查更新。
+当前版本：**1.3.0**。主目录为 `p9-tcgpowertools`，脚本文件为 `p9-tcgpowertools.user.js`，包名为 `p9-tcgpowertools`。脚本名称和 namespace 保持不变；主页及更新地址已切换到新目录。旧 Raw 地址保留完整的 1.2.1 迁移副本，已有安装更新后会跟随新地址。独立 **TCG PowerTools - Stay on Legacy App** 脚本已 deprecated，旧更新地址现通过完整的 1.2.3 副本将已有安装迁移至本插件；Tampermonkey 可能要求确认来源或权限变化。已安装合并插件时只保留一个启用副本，并停用仍存在的旧 tracking 副本。没有更新来源的粘贴或本地副本需通过上方链接安装一次，之后按 Tampermonkey 本地设置从 `main` 检查更新。
 
 ## 菜单与使用
 
@@ -40,6 +40,22 @@ flowchart TD
 ```
 
 PDF 在本地读取。Mozilla PDF.js 5.6.205 及其 worker 按需从 jsDelivr 加载，PDF 不上传至该 CDN。保存时仅将选中订单的 ID 和 tracking number 发送至当前 TCG PowerTools 账户。
+
+## 订单表格
+
+旧版 Orders 页面的各订单列表增加可排序的 **Shipping** 列。鼠标悬停可查看完整配送方式。
+
+| 配送方式 | 显示 |
+| --- | --- |
+| Special Delivery | **SD** |
+| Tracked 24 | **24** |
+| Tracked 48 | **48** |
+| First Class / 1st Class，含 Signed For | **1st** |
+| Second Class / 2nd Class，含 Signed For | **2nd** |
+
+其他服务保留原名称；缺少配送方式时显示 `—`。点击 **Shipping** 可在 **SD → 24 → 48 → 1st → 2nd** 的分组顺序及其反向顺序之间切换。排序覆盖筛选后的全部订单，包括当前屏幕之外的行。原有 Paid date、Sent date 和 Buyer 排序仍可使用。
+
+适配器扩展现有 React 虚拟表格；原生配送列已存在时直接复用。站点的筛选、勾选和行操作保持可用。此功能仅改变浏览器中的显示，不提交订单更新。
 
 ## 设置
 
@@ -86,9 +102,9 @@ npm run check
 npm test
 ```
 
-测试包含 53 项无需依赖的检查和三项可选 PDF 集成检查，覆盖新旧 reference、匹配与安全保存、原生订单刷新、默认跳转保护、跨域名设置、冷却解锁及恢复、原生刷新防重复、脚本隔离、不可访问的第三方导出对象，以及已弃用拦截脚本的迁移和副本共存。已挂载界面的检查覆盖各支持路径打开菜单、库存刷新后重开菜单，以及无需轮询即可在 SPA 导航中同步冷却按钮。混合面单回归检查覆盖逐页隔离、无 tracking 正常跳过、保留已有 tracking、实际冲突，以及拒绝空值写入。
+测试包含 61 项无需依赖的检查和三项可选 PDF 集成检查，覆盖新旧 reference、匹配与安全保存、原生订单刷新、默认跳转保护、跨域名设置、冷却解锁及恢复、原生刷新防重复、脚本隔离、不可访问的第三方导出对象，以及已弃用拦截脚本的迁移和副本共存。已挂载界面的检查覆盖各支持路径打开菜单、库存刷新后重开菜单，以及无需轮询即可在 SPA 导航中同步冷却按钮。混合面单回归检查覆盖逐页隔离、无 tracking 正常跳过、保留已有 tracking、实际冲突，以及拒绝空值写入。配送列检查覆盖缩写变体、双向排序、完整数据集虚拟滚动、原生回调、复用已有列，以及排除商品表格。
 
-实际 PDF 和独立核对的预期记录保留在此公开仓库之外。每份预期文件为 JSON 数组，元素包含 `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`。提供三份 PDF 及对应的私有预期文件，可执行全部 56 项检查：
+实际 PDF 和独立核对的预期记录保留在此公开仓库之外。每份预期文件为 JSON 数组，元素包含 `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`。提供三份 PDF 及对应的私有预期文件，可执行全部 64 项检查：
 
 ```sh
 LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' MIXED_LABEL_PDF='/private/path/mixed-labels.pdf' MIXED_LABEL_EXPECTATIONS='/private/path/mixed-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test

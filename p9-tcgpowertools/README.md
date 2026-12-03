@@ -2,11 +2,11 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-An English Tampermonkey interface for TCG PowerTools. On the legacy app it imports tracking from Royal Mail PDFs, refreshes orders after native saves, and optionally unlocks stock refresh during cooldown. Legacy redirect protection is included and enabled by default.
+An English Tampermonkey interface for TCG PowerTools. On the legacy app it imports tracking from Royal Mail PDFs, adds a sortable shipping column, refreshes orders after native saves, and optionally unlocks stock refresh during cooldown. Legacy redirect protection is included and enabled by default.
 
 | Domain | Available features |
 | --- | --- |
-| `app.tcgpowertools.com` | Tracking import, stock cooldown control, native order refresh, and legacy redirect protection |
+| `app.tcgpowertools.com` | Tracking import, sortable shipping column, stock cooldown control, native order refresh, and legacy redirect protection |
 | `new.tcgpowertools.com` | Plugin launcher and shared Settings only; stock and tracking actions are disabled |
 
 ## Installation and updates
@@ -15,7 +15,7 @@ An English Tampermonkey interface for TCG PowerTools. On the legacy app it impor
 2. Open [Install script](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-tcgpowertools/p9-tcgpowertools.user.js) and confirm installation or update.
 3. Reload either supported domain and click **P9 TCGPowerTools** at the bottom right.
 
-Current version: **1.2.5**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
+Current version: **1.3.0**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
 
 ## Menu and use
 
@@ -40,6 +40,22 @@ flowchart TD
 ```
 
 PDFs are read locally. Mozilla PDF.js 5.6.205 and its worker are loaded on demand from jsDelivr; the PDF is not uploaded to that CDN. Saving sends selected order IDs and tracking numbers to the current TCG PowerTools account.
+
+## Order table
+
+The legacy Orders page includes a sortable **Shipping** column in each order list. Hover over a value to see the full shipping method.
+
+| Shipping method | Display |
+| --- | --- |
+| Special Delivery | **SD** |
+| Tracked 24 | **24** |
+| Tracked 48 | **48** |
+| First Class / 1st Class, including Signed For | **1st** |
+| Second Class / 2nd Class, including Signed For | **2nd** |
+
+Other services retain their names; missing methods show `—`. Click **Shipping** to toggle ascending/descending groups in the order **SD → 24 → 48 → 1st → 2nd**, or its reverse. Sorting covers all filtered orders, including rows outside the visible viewport. The native Paid date, Sent date, and Buyer sort controls remain available.
+
+The adapter extends the existing React virtualized table and reuses a native shipping column when present. It preserves the site's filters, selections, and row actions. This feature changes the browser display and does not send order updates.
 
 ## Settings
 
@@ -86,9 +102,9 @@ npm run check
 npm test
 ```
 
-The suite has 53 dependency-free checks and three optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling. Mixed-label regressions cover page isolation, normal untracked skips, preserved existing tracking, genuine conflicts, and rejecting empty writes.
+The suite has 61 dependency-free checks and three optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling. Mixed-label regressions cover page isolation, normal untracked skips, preserved existing tracking, genuine conflicts, and rejecting empty writes. Shipping-column checks cover abbreviation variants, both sort directions, full-dataset virtualization, native callbacks, existing-column reuse, and excluding article grids.
 
-Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply all three PDFs and their private expectation files to run all 56 checks:
+Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply all three PDFs and their private expectation files to run all 64 checks:
 
 ```sh
 LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' MIXED_LABEL_PDF='/private/path/mixed-labels.pdf' MIXED_LABEL_EXPECTATIONS='/private/path/mixed-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test

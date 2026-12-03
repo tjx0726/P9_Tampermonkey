@@ -4,6 +4,13 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-03
 
+### P9 TCGPowerTools — 1.3.0
+
+- Add a sortable Shipping column to the legacy order lists, including views where the site hides its native shipping column.
+- Display Special Delivery as `SD`, Tracked 24 as `24`, Tracked 48 as `48`, First Class as `1st`, and Second Class as `2nd`. Keep full names in tooltips and retain other service names.
+- Sort the entire filtered dataset by shipping-service group in either direction through the native virtualized table. Preserve native date sorting, filters, selection, and row actions.
+- Add regression coverage for service variants, full-dataset sorting, existing-column reuse, and table scoping. The new domain continues to provide the launcher and Settings only.
+
 ### P9 TCGPowerTools — 1.2.5
 
 - Keep valid untracked labels as normal `No tracking number` skips when the current account's order list does not contain the order. Continue validating tracked-order matches and known PID conflicts.
