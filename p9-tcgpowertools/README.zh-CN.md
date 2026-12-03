@@ -15,7 +15,7 @@
 2. 打开[安装脚本](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-tcgpowertools/p9-tcgpowertools.user.js)，确认安装或更新。
 3. 刷新任一支持的域名，点击右下角 **P9 TCGPowerTools**。
 
-当前版本：**1.2.3**。主目录为 `p9-tcgpowertools`，脚本文件为 `p9-tcgpowertools.user.js`，包名为 `p9-tcgpowertools`。脚本名称和 namespace 保持不变；主页及更新地址已切换到新目录。旧 Raw 地址保留完整的 1.2.1 迁移副本，已有安装更新后会跟随新地址。独立 **TCG PowerTools - Stay on Legacy App** 脚本已 deprecated，旧更新地址现通过完整的 1.2.3 副本将已有安装迁移至本插件；Tampermonkey 可能要求确认来源或权限变化。已安装合并插件时只保留一个启用副本，并停用仍存在的旧 tracking 副本。没有更新来源的粘贴或本地副本需通过上方链接安装一次，之后按 Tampermonkey 本地设置从 `main` 检查更新。
+当前版本：**1.2.4**。主目录为 `p9-tcgpowertools`，脚本文件为 `p9-tcgpowertools.user.js`，包名为 `p9-tcgpowertools`。脚本名称和 namespace 保持不变；主页及更新地址已切换到新目录。旧 Raw 地址保留完整的 1.2.1 迁移副本，已有安装更新后会跟随新地址。独立 **TCG PowerTools - Stay on Legacy App** 脚本已 deprecated，旧更新地址现通过完整的 1.2.3 副本将已有安装迁移至本插件；Tampermonkey 可能要求确认来源或权限变化。已安装合并插件时只保留一个启用副本，并停用仍存在的旧 tracking 副本。没有更新来源的粘贴或本地副本需通过上方链接安装一次，之后按 Tampermonkey 本地设置从 `main` 检查更新。
 
 ## 菜单与使用
 
@@ -63,8 +63,9 @@ PDF 在本地读取。Mozilla PDF.js 5.6.205 及其 worker 按需从 jsDelivr �
 - 新分离格式从 `Customer Ref: 90001 / 9900000017`（或单独订单号）读取 Cardmarket ID，从独立 SKU `A17 (20)` 读取 PID。Royal Mail 自动添加的前缀，例如 `20x A17 (20)`，不会拼入订单号。无需打印 `SKU` 标题，PDF 内部字段绘制顺序不影响配对。
 - SKU 缺失、PID/数量标记冲突或多个 reference 标题会阻止处理；不同页面之间不会交叉配对字段。
 - `QM 9000 0001 9GB` 等 tracking 会规范为 `QM900000019GB`。标识符保持字符串形式，PID 的前导零会保留。
+- 无 tracking 的面单保留 PID 和 Cardmarket ID，显示 **No tracking number**。匹配成功的无 tracking 行属于正常跳过项，单独计入 **No tracking**，即使开启覆盖也不能选择或提交；空 tracking 不会清除已有号码，也不会造成号码重复冲突。其他 reference、SKU 或订单匹配问题仍需检查。
 - Cardmarket ID 必须唯一匹配订单，且订单的 `pt.picking.pickingId` 必须与 PDF PID 相同；不会仅凭可能复用的 PID 查找订单。
-- 缺少订单或字段、PID 不符、无文字层扫描件、多候选页面、冲突面单，以及不同订单共用 tracking 等情况会被阻止。完全重复的面单只处理第一次。
+- 缺少订单或必需的 reference／SKU 字段、PID 不符、无文字层扫描件、多候选页面、冲突面单，以及不同订单共用 tracking 等情况会被阻止。完全重复的面单只处理第一次。
 - 保存前再次检查选中订单；预览后 tracking 发生变化的订单会跳过，等待人工检查。
 
 保存沿用原生 tracking 对话框的两个请求：
@@ -85,12 +86,12 @@ npm run check
 npm test
 ```
 
-测试包含 46 项无需依赖的检查和两项可选 PDF 集成检查，覆盖新旧 reference、匹配与安全保存、原生订单刷新、默认跳转保护、跨域名设置、冷却解锁及恢复、原生刷新防重复、脚本隔离、不可访问的第三方导出对象，以及已弃用拦截脚本的迁移和副本共存。已挂载界面的检查覆盖各支持路径打开菜单、库存刷新后重开菜单，以及无需轮询即可在 SPA 导航中同步冷却按钮。
+测试包含 52 项无需依赖的检查和三项可选 PDF 集成检查，覆盖新旧 reference、匹配与安全保存、原生订单刷新、默认跳转保护、跨域名设置、冷却解锁及恢复、原生刷新防重复、脚本隔离、不可访问的第三方导出对象，以及已弃用拦截脚本的迁移和副本共存。已挂载界面的检查覆盖各支持路径打开菜单、库存刷新后重开菜单，以及无需轮询即可在 SPA 导航中同步冷却按钮。混合面单回归检查覆盖逐页隔离、无 tracking 正常跳过、保留已有 tracking、实际冲突，以及拒绝空值写入。
 
-实际 PDF 和独立核对的预期记录保留在此公开仓库之外。每份预期文件为 JSON 数组，元素包含 `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`。提供两份 PDF 及对应的私有预期文件，可执行全部 48 项检查：
+实际 PDF 和独立核对的预期记录保留在此公开仓库之外。每份预期文件为 JSON 数组，元素包含 `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`。提供三份 PDF 及对应的私有预期文件，可执行全部 55 项检查：
 
 ```sh
-LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test
+LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' MIXED_LABEL_PDF='/private/path/mixed-labels.pdf' MIXED_LABEL_EXPECTATIONS='/private/path/mixed-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test
 ```
 
 未提供对应 PDF 变量时跳过该集成检查。公开单元测试使用虚构标识符，不收录实际面单、账户记录、截图或针对具体账户的测试 PDF 生成器。

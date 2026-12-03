@@ -4,6 +4,13 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-03
 
+### P9 TCGPowerTools — 1.2.4
+
+- Recognize labels without a tracking number as normal untracked labels while retaining their PID and Cardmarket order ID.
+- Display `No tracking number`, skip these rows without error styling, and count them separately from labels requiring review.
+- Never select or submit untracked labels, even with overwrite enabled. Reject empty tracking in the save helper and exclude blank values from shared-tracking conflict checks.
+- Add mixed-label, page-isolation, conflict, and empty-write regressions plus an optional real mixed-PDF integration check.
+
 ### royal-mail-csv — 1.1.4
 
 - Use the `Letter` format for first- and second-class Signed For, including the second-class Online name. Use `BPR1` and `BPR2` for the respective Signed For services.

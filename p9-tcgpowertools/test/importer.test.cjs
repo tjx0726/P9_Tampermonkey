@@ -81,11 +81,76 @@ test('never takes a missing SKU from a different PDF page', async () => {
   assert.equal(destroyed, true);
 });
 
-test('rejects scans, missing reference, missing tracking and multi-label pages', () => {
+test('accepts untracked labels in both reference formats without treating a postage barcode as tracking', () => {
+  for (const ref of ['Customer Ref: 10704 / A04 (6) 9900000004', 'Customer Ref: 10704 / 9900000004\n6x A04 (6)']) {
+    assert.deepEqual(parseLabelText(`2nd Class\n00-000 000 0000-AAA BBB CCC\n${ref}`, 1), label({ trackingNumber: '' }));
+  }
+});
+
+test('rejects scans, missing reference and multi-label pages', () => {
   assert.match(parseLabelText('', 1).error, /text layer/);
   assert.match(parseLabelText('QM900000040GB', 1).error, /Customer Ref/);
-  assert.match(parseLabelText('Customer Ref: 10704 / A04 (6) 9900000004', 1).error, /tracking/);
   assert.match(parseLabelText('Customer Ref: 1 / A04 (6) 9900000004 QM900000040GB QM900000053GB', 1).error, /Multiple/);
+  assert.match(parseLabelText('2nd Class\nCustomer Ref: 90001 / 9900000004', 1).error, /SKU is missing/);
+});
+
+test('a mixed PDF never borrows tracking from a neighboring tracked label', async () => {
+  const { extractPdf } = require('../p9-tcgpowertools.user.js');
+  const text = [
+    'QM900000040GB\nCustomer Ref: 90001 / 9900000004\nSKU: A04 (6)',
+    '2nd Class\nCustomer Ref: 90002 / 9900000005\n1x A05 (1)',
+    'QM900000053GB\nCustomer Ref: 90003 / 9900000006\nSKU: A06 (7)',
+  ];
+  const rows = await extractPdf(new Uint8Array(), {
+    getDocument: () => ({
+      promise: Promise.resolve({ numPages: text.length, getPage: async n => ({
+        getTextContent: async () => ({ items: text[n - 1].split('\n').map(str => ({ str })) }), cleanup() {},
+      }) }), destroy: async () => {},
+    }),
+  });
+  assert.deepEqual(rows.map(row => row.trackingNumber), ['QM900000040GB', '', 'QM900000053GB']);
+  assert.deepEqual(rows.map(row => row.error), ['', '', '']);
+  assert.equal(rows[1].orderCode, 'A05');
+});
+
+test('multiple untracked orders are normal skips and do not share a tracking-number conflict', () => {
+  const labels = [label({ trackingNumber: '' }), label({ page: 2, orderCode: 'A05', cardmarketOrderId: '9900000005', trackingNumber: '' }), label({ page: 3, orderCode: 'A06', cardmarketOrderId: '9900000006' })];
+  const orders = [order(), order({ idOrder: 9900000005, pt: { picking: { pickingId: 'A05' } } }), order({ idOrder: 9900000006, pt: { picking: { pickingId: 'A06' } } })];
+  const rows = matchLabels(labels, orders);
+  for (const row of rows.slice(0, 2)) {
+    assert.equal(row.noTracking, true);
+    assert.equal(row.eligible, false);
+    assert.equal(row.same, false);
+    assert.equal(row.error, '');
+    assert.match(row.reason, /No tracking number/);
+    assert.ok(row.order);
+  }
+  assert.equal(rows[2].eligible, true);
+  assert.equal(rows[2].noTracking, false);
+});
+
+test('an untracked label cannot overwrite existing tracking and still exposes genuine order mismatches', () => {
+  const untracked = label({ trackingNumber: '' });
+  for (const overwrite of [false, true]) {
+    const row = matchLabels([untracked], [order({ trackingNumber: 'QM900000019GB' })], overwrite)[0];
+    assert.equal(row.noTracking, true);
+    assert.equal(row.eligible, false);
+    assert.equal(row.same, false);
+    assert.equal(row.existing, 'QM900000019GB');
+  }
+  const mismatch = matchLabels([untracked], [order({ pt: { picking: { pickingId: 'B04' } } })])[0];
+  assert.equal(mismatch.noTracking, false);
+  assert.match(mismatch.reason, /PID mismatch/);
+  assert.match(matchLabels([untracked], [])[0].reason, /not found/);
+});
+
+test('conflicting tracked and untracked labels for one order remain blocked', () => {
+  const rows = matchLabels([label(), label({ page: 2, trackingNumber: '' })], [order()], true);
+  for (const row of rows) {
+    assert.equal(row.eligible, false);
+    assert.equal(row.noTracking, false);
+    assert.match(row.reason, /Conflicting labels/);
+  }
 });
 
 test('requires exact Cardmarket ID and PID, never falls back to a recycled PID', () => {
@@ -132,6 +197,14 @@ test('saves via the native two-call sequence using the exact server ID type', as
     ['/api/user/order/setTrackingNumber', { method: 'PUT', body: { idOrder: 9900000004, trackingNumber: 'QM900000040GB' } }],
     ['/api/user/order/changeOrderProp', { method: 'PUT', body: { idOrder: 9900000004, prop: 'trackingNumber', value: 'QM900000040GB' } }],
   ]);
+});
+
+test('empty tracking cannot reach either write endpoint even if the save helper is called directly', async () => {
+  for (const tracking of ['', '  \n', null, undefined]) {
+    const calls = [];
+    await assert.rejects(saveTracking(order(), tracking, async (...args) => { calls.push(args); }), /No tracking number/);
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('does not perform a local-only save or retry when the first native call fails', async () => {

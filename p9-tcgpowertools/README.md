@@ -15,7 +15,7 @@ An English Tampermonkey interface for TCG PowerTools. On the legacy app it impor
 2. Open [Install script](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-tcgpowertools/p9-tcgpowertools.user.js) and confirm installation or update.
 3. Reload either supported domain and click **P9 TCGPowerTools** at the bottom right.
 
-Current version: **1.2.3**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
+Current version: **1.2.4**. The canonical folder is `p9-tcgpowertools`, the userscript is `p9-tcgpowertools.user.js`, and the package is `p9-tcgpowertools`. The script name and namespace are unchanged; homepage and update URLs now use the new directory. The former Raw URL retains a complete 1.2.1 migration copy so existing installations move to the new update URL. The separate **TCG PowerTools - Stay on Legacy App** script is deprecated; its old update URL now migrates existing installations to this plugin through a complete 1.2.3 copy. Tampermonkey may ask to confirm source or permission changes. Keep one merged plugin enabled if it is already installed, and disable any remaining older tracking copy. A pasted or local copy without an update source needs a one-time installation through the link above. Future checks use `main` and follow Tampermonkey settings.
 
 ## Menu and use
 
@@ -63,8 +63,9 @@ All identifiers below are fictional examples.
 - The split format reads the Cardmarket ID from `Customer Ref: 90001 / 9900000017` (or the bare order ID) and the PID from the separate SKU, `A17 (20)`. Royal Mail's prefix, such as `20x A17 (20)`, is kept separate from the order ID. A printed `SKU` heading is optional; PDF field paint order does not affect pairing.
 - Missing SKU data, conflicting PID/quantity tokens, or multiple reference headings block the label. Fields are never paired across pages.
 - Tracking such as `QM 9000 0001 9GB` is normalized to `QM900000019GB`. Identifiers remain strings, including leading zeros in PIDs.
+- Labels without tracking retain their PID and Cardmarket ID and show **No tracking number**. Matched untracked rows are normal skips, counted under **No tracking**, and cannot be selected or submitted, including with overwrite enabled. Blank tracking never clears an existing value or creates a shared-tracking conflict. Other reference, SKU, or order-matching problems still require review.
 - The Cardmarket ID must match exactly one order, and its `pt.picking.pickingId` must match the PDF PID. A recycled PID is never the only lookup key.
-- Missing orders or fields, PID mismatches, scans without a text layer, ambiguous pages, conflicting labels, and tracking shared across different orders are blocked. Identical duplicate labels are skipped after the first occurrence.
+- Missing orders or required reference/SKU fields, PID mismatches, scans without a text layer, ambiguous pages, conflicting labels, and tracking shared across different orders are blocked. Identical duplicate labels are skipped after the first occurrence.
 - Selected orders are rechecked before saving. Rows whose tracking changed after the preview are skipped for review.
 
 Saving follows the native tracking dialog's two requests:
@@ -85,12 +86,12 @@ npm run check
 npm test
 ```
 
-The suite has 46 dependency-free checks and two optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling.
+The suite has 52 dependency-free checks and three optional PDF integration checks. It covers both reference formats, matching and safe saves, native order refresh, default redirect protection, cross-domain preferences, cooldown unlock/restoration, native single-flight refresh, userscript isolation, inaccessible third-party exports, and deprecated-blocker migration and copy coexistence. Mounted-interface checks cover opening menus on supported routes, reopening after stock refresh, and synchronizing cooldown controls during SPA navigation without polling. Mixed-label regressions cover page isolation, normal untracked skips, preserved existing tracking, genuine conflicts, and rejecting empty writes.
 
-Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply both PDFs and their private expectation files to run all 48 checks:
+Real PDFs and independently checked expected records stay outside this public repository. Each expectations file is a JSON array of `{ page, orderCode, cardmarketOrderId, trackingNumber, error }`. Supply all three PDFs and their private expectation files to run all 55 checks:
 
 ```sh
-LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test
+LABEL_PDF='/private/path/combined-label.pdf' LABEL_EXPECTATIONS='/private/path/combined-expected.json' SPLIT_LABEL_PDF='/private/path/split-label.pdf' SPLIT_LABEL_EXPECTATIONS='/private/path/split-expected.json' MIXED_LABEL_PDF='/private/path/mixed-labels.pdf' MIXED_LABEL_EXPECTATIONS='/private/path/mixed-expected.json' PDFJS_MODULE='/absolute/path/to/pdfjs-dist/legacy/build/pdf.mjs' npm test
 ```
 
 Without the corresponding PDF variable, that integration check is skipped. The public unit tests contain fictional identifiers; actual labels, account records, screenshots, and account-specific fixture generators are excluded.

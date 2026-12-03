@@ -10,6 +10,7 @@ const { extractPdf } = require('../p9-tcgpowertools.user.js');
 for (const [title, pdfKey, expectationsKey] of [
   ['extracts the original combined-reference PDF', 'LABEL_PDF', 'LABEL_EXPECTATIONS'],
   ['extracts the split-reference PDF with a SKU quantity prefix', 'SPLIT_LABEL_PDF', 'SPLIT_LABEL_EXPECTATIONS'],
+  ['extracts a mixed PDF containing tracked and untracked labels', 'MIXED_LABEL_PDF', 'MIXED_LABEL_EXPECTATIONS'],
 ]) {
   test(title, { skip: !process.env[pdfKey] }, async () => {
     assert.ok(process.env[expectationsKey], `Set ${expectationsKey} to a private expected-records JSON file.`);

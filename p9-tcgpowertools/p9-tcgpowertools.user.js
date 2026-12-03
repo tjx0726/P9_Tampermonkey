@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 TCGPowerTools
 // @namespace    local.p9.tcgpowertools
-// @version      1.2.3
+// @version      1.2.4
 // @description  P9 tools for TCG PowerTools: label tracking import, stock cooldown control, native refresh, and legacy redirect protection.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-tcgpowertools
 // @match        https://app.tcgpowertools.com/*
@@ -20,7 +20,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.2.3';
+  const VERSION = '1.2.4';
   const TOOL_NAME = 'P9 TCGPowerTools';
   const AUTO_REFRESH_KEY = 'p9.tcg.tracking.autoRefresh';
   const STOCK_COOLDOWN_KEY = 'p9.tcg.tools.stockCooldownBypass';
@@ -73,7 +73,6 @@
     else if (referenceCount !== 1) row.error = 'Customer Ref is missing or does not contain a supported order code and ID.';
     else if (skuCodes.length > 1) row.error = 'Conflicting PID or quantity values on this label; check the reference and SKU.';
     else if (orderRefs.length === 1 && skuCodes.length !== 1) row.error = 'SKU is missing or does not contain a supported PID (quantity).';
-    else if (tracks.length !== 1) row.error = 'No unique Royal Mail tracking number found.';
     return row;
   }
 
@@ -104,7 +103,7 @@
       byId.get(key).push(order);
     }
     const rows = labels.map((label) => {
-      const row = { ...label, eligible: false, same: false, existing: '', reason: label.error || '', order: null };
+      const row = { ...label, eligible: false, same: false, noTracking: false, existing: '', reason: label.error || '', order: null };
       if (row.reason) return row;
       const candidates = byId.get(label.cardmarketOrderId) || [];
       if (candidates.length !== 1) {
@@ -117,6 +116,11 @@
       row.snapshot = trackingValues(row.order).join(' / ');
       if (pid !== label.orderCode) {
         row.reason = `PID mismatch: PDF ${label.orderCode}, order ${pid || 'not set'}.`;
+        return row;
+      }
+      if (!label.trackingNumber) {
+        row.noTracking = true;
+        row.reason = 'No tracking number; skipped.';
         return row;
       }
       row.same = row.existing === label.trackingNumber;
@@ -135,8 +139,10 @@
     for (const row of rows.filter((entry) => !entry.error)) {
       if (!ids.has(row.cardmarketOrderId)) ids.set(row.cardmarketOrderId, []);
       ids.get(row.cardmarketOrderId).push(row);
-      if (!tracks.has(row.trackingNumber)) tracks.set(row.trackingNumber, new Set());
-      tracks.get(row.trackingNumber).add(row.cardmarketOrderId);
+      if (row.trackingNumber) {
+        if (!tracks.has(row.trackingNumber)) tracks.set(row.trackingNumber, new Set());
+        tracks.get(row.trackingNumber).add(row.cardmarketOrderId);
+      }
     }
     for (const group of ids.values()) {
       if (group.length < 2) continue;
@@ -144,6 +150,7 @@
       for (const row of conflict ? group : group.slice(1)) {
         row.eligible = false;
         row.same = false;
+        if (conflict) row.noTracking = false;
         row.reason = conflict ? 'Conflicting labels for the same order in this PDF.' : 'Duplicate label; skipped.';
       }
     }
@@ -158,6 +165,7 @@
   }
 
   async function saveTracking(order, trackingNumber, request) {
+    if (!normalizeTracking(trackingNumber)) throw new Error('No tracking number; this order cannot be submitted.');
     // These are the two calls made by the native tracking dialog, in this order.
     // The first is the Cardmarket-facing action; do not pretend a local-only
     // update succeeded if that action fails. Never retry an uncertain PUT.
@@ -600,12 +608,12 @@
       first.append(selection);
       tr.append(first);
       const outcome = outcomes.get(rowKey(row));
-      for (const value of [row.page, row.orderCode || '—', row.cardmarketOrderId || '—', row.trackingNumber || '—', row.existing || '—', outcome || row.reason]) {
+      for (const value of [row.page, row.orderCode || '—', row.cardmarketOrderId || '—', row.trackingNumber || (row.error ? '—' : 'No tracking number'), row.existing || '—', outcome || row.reason]) {
         const td = document.createElement('td');
         td.textContent = String(value);
         tr.append(td);
       }
-      tr.className = outcome?.startsWith('Saved') || row.same ? 'success' : row.eligible ? '' : 'blocked';
+      tr.className = outcome?.startsWith('Saved') || row.same ? 'success' : row.eligible || row.noTracking ? '' : 'blocked';
       tbody.append(tr);
     }
     updateControls();
@@ -624,7 +632,7 @@
     ui.querySelector('#back').disabled = busy || stockBusy;
     ui.querySelector('#menu-stock').disabled = location.origin !== LEGACY_ORIGIN || busy || stockBusy;
     ui.querySelector('#summary').textContent = rows.length
-      ? `${rows.length} page${rows.length === 1 ? '' : 's'} · Ready ${rows.filter((r) => r.eligible).length} · Already set ${rows.filter((r) => r.same).length} · Review ${rows.filter((r) => !r.eligible && !r.same).length}`
+      ? `${rows.length} page${rows.length === 1 ? '' : 's'} · Ready ${rows.filter((r) => r.eligible).length} · Already set ${rows.filter((r) => r.same).length} · No tracking ${rows.filter((r) => r.noTracking).length} · Review ${rows.filter((r) => !r.eligible && !r.same && !r.noTracking).length}`
       : 'No PDF selected';
   }
 
