@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.0.3
+// @version      1.0.4
 // @description  Show Pickstream box codes, import Royal Mail tracking, and export Pick Group orders for Click & Drop.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,10 +18,11 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.0.3';
+  const VERSION = '1.0.4';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
+  const BOX_CODES_KEY = 'p9.manabase.showPickstreamBoxCodes';
   const CSV_COLUMNS = [
     'idOrder', 'dateBought', 'shippingMethod', 'temporaryEmail',
     'shippingAddressName', 'shippingAddressExtra', 'shippingAddressStreet',
@@ -326,18 +327,25 @@
         }
       }
     };
-    render();
     // Pickstream replaces the card strip when views and filters change.
     const observer = new MutationObserver(() => {
       render();
       observer.takeRecords();
     });
-    observer.observe(pickstream, { childList: true, subtree: true, characterData: true });
+    return (enabled) => {
+      if (enabled) {
+        render();
+        observer.observe(pickstream, { childList: true, subtree: true, characterData: true });
+      } else {
+        observer.disconnect();
+        pickstream.querySelectorAll('.ps-item-badges > [data-p9-box-code]').forEach((badge) => badge.remove());
+      }
+    };
   }
 
   if (location.origin !== ORIGIN || document.getElementById('p9-manabase')) return;
   const pickstream = document.querySelector('main #pickstream');
-  if (pickstream) installPickstreamBoxCodes(pickstream);
+  const showPickstreamBoxCodes = pickstream && installPickstreamBoxCodes(pickstream);
   const host = document.createElement('div');
   host.id = 'p9-manabase';
   host.lang = 'en';
@@ -476,6 +484,7 @@
       </section>
       <section id="settings-view" hidden>
         <label class="setting"><input id="show-export" type="checkbox">Show Export CSV button on Pick Groups</label>
+        <label class="setting"><input id="show-box-codes" type="checkbox">Show box codes in Pickstream</label>
       </section>
     </dialog>`;
   document.body.append(host);
@@ -737,9 +746,29 @@
     if (anchor.nextElementSibling !== exportButton) anchor.after(exportButton);
   }
 
-  function setExportPreference(value) {
-    get('show-export').checked = value;
-    syncExportButton();
+  function bindVisibilitySetting(id, key, apply) {
+    const input = get(id);
+    const useGmStorage = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+    const update = (enabled) => {
+      input.checked = enabled;
+      apply(enabled);
+    };
+    update(useGmStorage ? GM_getValue(key, true) !== false : localStorage.getItem(key) !== 'false');
+    input.addEventListener('change', () => {
+      const enabled = input.checked;
+      if (useGmStorage) GM_setValue(key, enabled);
+      else localStorage.setItem(key, String(enabled));
+      apply(enabled);
+    });
+    if (useGmStorage && typeof GM_addValueChangeListener === 'function') {
+      GM_addValueChangeListener(key, (_key, _old, value, remote) => {
+        if (remote) update(value !== false);
+      });
+    } else {
+      window.addEventListener('storage', (event) => {
+        if (event.key === key) update(event.newValue !== 'false');
+      });
+    }
   }
 
   get('launch').addEventListener('click', () => {
@@ -774,20 +803,7 @@
     stop = true;
     get('stop').disabled = true;
   });
-  setExportPreference(typeof GM_getValue === 'function'
-    ? GM_getValue(EXPORT_KEY, true) : localStorage.getItem(EXPORT_KEY) !== 'false');
-  get('show-export').addEventListener('change', (event) => {
-    const enabled = event.target.checked;
-    if (typeof GM_setValue === 'function') GM_setValue(EXPORT_KEY, enabled);
-    else localStorage.setItem(EXPORT_KEY, String(enabled));
-    syncExportButton();
-  });
-  if (typeof GM_addValueChangeListener === 'function') {
-    GM_addValueChangeListener(EXPORT_KEY, (_key, _old, value) => setExportPreference(value !== false));
-  } else {
-    window.addEventListener('storage', (event) => {
-      if (event.key === EXPORT_KEY) setExportPreference(event.newValue !== 'false');
-    });
-  }
+  bindVisibilitySetting('show-export', EXPORT_KEY, syncExportButton);
+  bindVisibilitySetting('show-box-codes', BOX_CODES_KEY, (enabled) => showPickstreamBoxCodes?.(enabled));
   window.addEventListener('pageshow', syncExportButton);
 })();

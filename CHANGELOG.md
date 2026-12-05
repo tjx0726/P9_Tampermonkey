@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-05
 
+### P9 Manabase — 1.0.4
+
+- Add a default-on **Show box codes in Pickstream** setting that takes effect immediately and syncs across tabs.
+
 ### P9 Manabase — 1.0.3
 
 - Display box codes from dot-delimited Pickstream comments as gold badges next to the card's language flag.
