@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.0.1
+// @version      1.0.2
 // @description  Import Royal Mail tracking into Manabase and export Pick Group orders for Click & Drop.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -288,25 +288,97 @@
   const ui = host.attachShadow({ mode: 'open' });
   ui.innerHTML = `
     <style>
-      :host{all:initial;font:14px/1.5 system-ui,-apple-system,sans-serif;color:#18232d}
-      *{box-sizing:border-box}button,input{font:inherit}button{cursor:pointer;border:1px solid #c4cdd6;border-radius:6px;background:#fff;color:#17364d;padding:8px 13px}
-      button:hover{background:#edf4f9}button:disabled{opacity:.5;cursor:default}.primary,#launch{background:#006a98;color:#fff;border-color:#006a98}
+      :host {
+        all: initial;
+        --p9-surface: var(--color-base-100, #fff);
+        --p9-subtle-surface: var(--color-base-200, #fafafa);
+        --p9-text: var(--color-base-content, #1a1a1a);
+        --p9-border: var(--color-base-300, #eee);
+        --p9-accent: var(--color-primary, #fdb514);
+        --p9-accent-text: var(--color-primary-content, #1a1a1a);
+        --p9-error: var(--color-error, #ae3d45);
+        --p9-control-radius: var(--radius-field, 0.25rem);
+        color: var(--p9-text);
+        color-scheme: inherit;
+        font-family: inherit;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      * { box-sizing: border-box; }
+      button, input, input::file-selector-button { font: inherit; }
+      button, input::file-selector-button {
+        cursor: pointer;
+        border: 1px solid color-mix(in oklab, var(--p9-subtle-surface), black 5%);
+        border-radius: var(--p9-control-radius);
+        background: var(--p9-subtle-surface);
+        color: var(--p9-text);
+        padding: 8px 13px;
+      }
+      input::file-selector-button { margin-inline-end: 8px; }
+      button:hover:not(:disabled), input[type=file]:not(:disabled):hover::file-selector-button {
+        background: color-mix(in oklab, var(--p9-subtle-surface), var(--p9-text) 7%);
+      }
+      button:disabled { opacity: 0.5; cursor: default; }
+      button:focus-visible, input:focus-visible {
+        outline: 2px solid var(--p9-text);
+        outline-offset: 2px;
+      }
+      .primary, #launch {
+        background: var(--p9-accent);
+        color: var(--p9-accent-text);
+        border-color: color-mix(in oklab, var(--p9-accent), black 5%);
+      }
+      .primary:hover:not(:disabled), #launch:hover {
+        background: color-mix(in oklab, var(--p9-accent), var(--p9-accent-text) 7%);
+      }
       #launch,#export-status{position:fixed;right:22px;z-index:2147483000;box-shadow:0 3px 12px #0003}
       #launch{bottom:22px;padding:11px 18px;font-weight:600}
       #export-status{bottom:72px;max-width:min(420px,calc(100vw - 44px));margin:0}
-      dialog{color:#18232d;background:#fff;border:1px solid #c4cdd6;border-radius:10px;padding:22px;width:min(1040px,94vw);max-height:90vh;box-shadow:0 16px 70px #0004}
+      dialog {
+        color: var(--p9-text);
+        background: var(--p9-surface);
+        border: 1px solid var(--p9-border);
+        border-radius: var(--radius-box, 0.5rem);
+        padding: 22px;
+        width: min(1040px, 94vw);
+        max-height: 90vh;
+        box-shadow: 0 16px 70px #0004;
+      }
       dialog:not([data-view="tracking"]){width:min(500px,94vw)}
-      dialog::backdrop{background:#10233480}h2{font-size:20px;margin:0}p{margin:8px 0 15px}.muted,small{color:#5e6d79}
+      dialog::backdrop {
+        background: color-mix(in srgb, var(--color-neutral, #1a1a1a), transparent 40%);
+      }
+      h2{font-size:20px;margin:0}
+      p{margin:8px 0 15px}
+      .muted, small { color: color-mix(in oklab, var(--p9-text), var(--p9-surface) 24%); }
       .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.head,.footer{justify-content:space-between}
       .head{margin-bottom:8px}.footer{margin-top:16px}label{display:flex;gap:7px;align-items:center}
-      input[type=checkbox]{accent-color:#006a98;width:16px;height:16px;flex:none}input[type=file]{max-width:100%}.options{margin:14px 0}
-      .notice{padding:10px 12px;border-radius:5px;background:#edf4f9;overflow-wrap:anywhere}.error{color:#a52225;background:#fff1f1}
-      .table{overflow:auto;max-height:46vh;border:1px solid #dbe1e6;border-radius:5px}
-      table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;white-space:nowrap;padding:10px 9px;border-bottom:1px solid #e4e9ed}
-      th{position:sticky;top:0;background:#f4f7f9;font-weight:600}td:last-child{white-space:normal;min-width:180px}
-      .blocked td:last-child{color:#93411d}.saved td:last-child{color:#176a42}
+      input[type=checkbox]{accent-color:var(--p9-accent);width:16px;height:16px;flex:none}
+      input[type=file]{max-width:100%}.options{margin:14px 0}
+      .notice {
+        padding: 10px 12px;
+        border-radius: var(--p9-control-radius);
+        background: color-mix(in oklab, var(--p9-surface), var(--color-info, var(--p9-accent)) 16%);
+        overflow-wrap: anywhere;
+      }
+      .error {
+        color: color-mix(in oklab, var(--p9-text), var(--p9-error) 45%);
+        background: color-mix(in oklab, var(--p9-surface), var(--p9-error) 14%);
+      }
+      .table{overflow:auto;max-height:46vh;border:1px solid var(--p9-border);border-radius:var(--p9-control-radius)}
+      table{border-collapse:collapse;width:100%;font-size:13px}
+      th,td{text-align:left;white-space:nowrap;padding:10px 9px;border-bottom:1px solid var(--p9-border)}
+      th{position:sticky;top:0;background:var(--p9-subtle-surface);font-weight:600}
+      td:last-child{white-space:normal;min-width:180px}
+      .blocked td:last-child {
+        color: color-mix(in oklab, var(--p9-text), var(--color-warning, #b77516) 45%);
+      }
+      .saved td:last-child {
+        color: color-mix(in oklab, var(--p9-text), var(--color-success, #27835a) 45%);
+      }
       #close{padding:4px 10px;font-size:18px}small{display:block;margin-top:9px}[hidden]{display:none!important}
-      #back{border:0;padding:0;margin:0 0 10px;background:transparent;font-size:13px;color:#006a98}
+      #back{border:0;padding:0;margin:0 0 10px;background:transparent;font-size:13px}
+      #back:hover:not(:disabled){text-decoration:underline}
       .menu{display:grid;gap:10px;margin:18px 0 4px}.menu button{padding:14px 16px;text-align:left;font-weight:600}
       .setting{padding:14px 0 4px}
       @media(max-width:550px){dialog{padding:15px}#launch,#export-status{right:14px}#launch{bottom:14px}}

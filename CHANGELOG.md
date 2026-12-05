@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-05
 
+### P9 Manabase — 1.0.2
+
+- Match the launcher, dialogs, controls, and status colours to Manabase's light and dark themes.
+
 ### P9 Manabase — 1.0.1
 
 - Generate the Cardmarket relay address `shipment-{idOrder}@cardmarket.com` in the `temporaryEmail` export column for Click & Drop.
