@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-05
 
+### P9 Manabase — 1.0.3
+
+- Display box codes from dot-delimited Pickstream comments as gold badges next to the card's language flag.
+
 ### P9 Manabase — 1.0.2
 
 - Match the launcher, dialogs, controls, and status colours to Manabase's light and dark themes.

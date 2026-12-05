@@ -2,14 +2,18 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-A Tampermonkey userscript for importing Royal Mail label tracking into Manabase and exporting Cardmarket Pick Group orders for the P9 Royal Mail CSV Processor.
+A Tampermonkey userscript for highlighting Pickstream box codes, importing Royal Mail label tracking into Manabase, and exporting Cardmarket Pick Group orders for the P9 Royal Mail CSV Processor.
 
 ## Installation
 
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
 
-Current version **1.0.2**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.0.3**. The launcher and dialogs follow Manabase's light and dark themes.
+
+## Pickstream box codes
+
+In Pickstream, a comment ending in a dot-delimited box code such as `.C3.` or `.G5.10.` adds a gold badge immediately after the language flag in the card's info overlay.
 
 ## Pick Group CSV export
 

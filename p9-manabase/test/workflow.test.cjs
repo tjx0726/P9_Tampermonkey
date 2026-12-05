@@ -1,10 +1,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CSV_COLUMNS, parseLabelText, extractPdf, planLabels, formatOrderDate,
+  CSV_COLUMNS, parseBoxCode, parseLabelText, extractPdf, planLabels, formatOrderDate,
   splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm,
 } = require('../p9-manabase.user.js');
 const { parseCsv, processCsv } = require('../../royal-mail-csv/royal-mail-csv.user.js');
+
+test('reads dot-delimited Box Codes at the end of Pickstream comments', () => {
+  assert.equal(parseBoxCode('Choose Real Tracked Service. DM .C3.'), 'C3');
+  assert.equal(parseBoxCode('Choose Real Tracked Service. DM .G5.10. '), 'G5.10');
+  assert.equal(parseBoxCode('DM .SHAN.'), 'SHAN');
+  assert.equal(parseBoxCode('.C3.'), 'C3');
+  assert.equal(parseBoxCode('Better than 2nd class sign for! DM'), '');
+  assert.equal(parseBoxCode('Sealed DM K'), '');
+  assert.equal(parseBoxCode('DM .C3. followed by more text'), '');
+  assert.equal(parseBoxCode(undefined), '');
+});
 
 test('reads Click & Drop references with or without a SKU and handles split PDF text', () => {
   const cases = [

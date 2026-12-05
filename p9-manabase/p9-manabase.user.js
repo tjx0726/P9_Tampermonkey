@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.0.2
-// @description  Import Royal Mail tracking into Manabase and export Pick Group orders for Click & Drop.
+// @version      1.0.3
+// @description  Show Pickstream box codes, import Royal Mail tracking, and export Pick Group orders for Click & Drop.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
 // @run-at       document-idle
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.0.3';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -36,6 +36,11 @@
   const text = (node) => node?.textContent.trim().replace(/\s+/g, ' ') ?? '';
   const normalizeTracking = (value) => String(value ?? '').replace(/\s+/g, '').toUpperCase();
   const trackingFormat = /^[A-Z]{2}\d{9}[A-Z]{2}$/;
+
+  function parseBoxCode(comment) {
+    return /(?:^|\s)\.([A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*)\.\s*$/i
+      .exec(comment ?? '')?.[1].toUpperCase() ?? '';
+  }
 
   function parseLabelText(source, page) {
     // Match the original combined reference and the separate reference/SKU layout
@@ -253,7 +258,7 @@
 
   if (typeof document === 'undefined') {
     if (typeof module !== 'undefined') module.exports = {
-      CSV_COLUMNS, parseLabelText, extractPdf, planLabels, readPickGroup, formatOrderDate,
+      CSV_COLUMNS, parseBoxCode, parseLabelText, extractPdf, planLabels, readPickGroup, formatOrderDate,
       splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm, saveTracking,
     };
     return;
@@ -281,7 +286,58 @@
     return results;
   }
 
+  function installPickstreamBoxCodes(pickstream) {
+    const style = document.createElement('style');
+    style.textContent = `
+      #pickstream .ps-item-badges > [data-p9-box-code] {
+        flex: none;
+        padding: 0.22em 0.55em;
+        border-radius: var(--radius-selector, 0.375rem);
+        background: var(--color-primary, #fdb514);
+        color: var(--color-primary-content, #1a1a1a);
+        font-size: calc(14px * var(--ps-text-scale, 1));
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+      }`;
+    document.head.append(style);
+
+    const render = () => {
+      for (const item of pickstream.querySelectorAll('.ps-item[data-article-id]')) {
+        const badges = item.querySelector('.ps-item-badges');
+        if (!badges) continue;
+        const note = item.querySelector('.ps-item-info > .ps-item-note:not(.ps-item-locations)');
+        const code = parseBoxCode(note?.textContent);
+        const existing = badges.querySelector(':scope > [data-p9-box-code]');
+        if (!code) {
+          existing?.remove();
+          continue;
+        }
+        const badge = existing ?? document.createElement('span');
+        if (badge.textContent !== code) {
+          badge.textContent = code;
+          badge.title = `Box code ${code}`;
+        }
+        if (!existing) {
+          badge.dataset.p9BoxCode = '';
+          const flag = badges.querySelector(':scope > .ps-lang');
+          if (flag) flag.after(badge);
+          else badges.append(badge);
+        }
+      }
+    };
+    render();
+    // Pickstream replaces the card strip when views and filters change.
+    const observer = new MutationObserver(() => {
+      render();
+      observer.takeRecords();
+    });
+    observer.observe(pickstream, { childList: true, subtree: true, characterData: true });
+  }
+
   if (location.origin !== ORIGIN || document.getElementById('p9-manabase')) return;
+  const pickstream = document.querySelector('main #pickstream');
+  if (pickstream) installPickstreamBoxCodes(pickstream);
   const host = document.createElement('div');
   host.id = 'p9-manabase';
   host.lang = 'en';
