@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   CSV_COLUMNS, parseLabelText, extractPdf, planLabels, formatOrderDate,
-  splitPostcode, extractAddress, serializeCsv, findTrackingForm,
+  splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm,
 } = require('../p9-manabase.user.js');
 const { parseCsv, processCsv } = require('../../royal-mail-csv/royal-mail-csv.user.js');
 
@@ -88,10 +88,14 @@ test('splits rendered street, supplemental address, outward postcode and city', 
 });
 
 test('the minimal Pick Group CSV works with all default Royal Mail processor options', () => {
+  const order = orderToCsvRow(
+    { querySelector: () => null, querySelectorAll: () => [] },
+    { orderId: '9900000004', game: 'Magic', pid: 'B01' },
+  );
   const csv = serializeCsv([
     {
-      idOrder: '9900000004', dateBought: '2026-12-04T10:00:00+0100',
-      shippingMethod: 'Tracked 48 (Real Tracked Service)', PID: 'B01', articles: 7,
+      ...order, dateBought: '2026-12-04T10:00:00+0100', issues: '',
+      shippingMethod: 'Tracked 48 (Real Tracked Service)', articles: 7,
       shippingAddressName: 'Exámple, "Customer"', shippingAddressStreet: '1 Example Road',
       shippingAddressCity: 'London', shippingAddressZip: 'E14 5AB', shippingAddressCountry: 'GB',
     },
@@ -105,6 +109,7 @@ test('the minimal Pick Group CSV works with all default Royal Mail processor opt
   assert.equal(processed.stats.kept, 1);
   const row = Object.fromEntries(processed.headers.map((column, index) => [column, processed.rows[0][index]]));
   assert.equal(row.new_reference, '9900000004');
+  assert.equal(row.temporaryEmail, 'shipment-9900000004@cardmarket.com');
   assert.equal(row.SKU, 'B01 (7)');
   assert.equal(row.serviceCode, 'TRS48');
   assert.equal(row.dateBought, '2026/12/04');

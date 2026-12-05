@@ -9,7 +9,7 @@
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
 2. 刷新 [Manabase](https://manabase.co.uk/)，点击右下角的 **P9 Manabase**。
 
-当前版本 **1.0.0**。
+当前版本 **1.0.1**。
 
 ## 导出 Pick Group CSV
 
@@ -27,7 +27,7 @@
 | 收货地址 | `shippingAddressName`、`shippingAddressExtra`、`shippingAddressStreet`、`shippingAddressCity`、`shippingAddressZip`、`shippingAddressCountry` |
 | 现有 Click & Drop 映射 | `phone`、`temporaryEmail`、`articleCategories`、`articleValue`、`totalValue`、`currencyCode`、`note` |
 
-所检查的 Manabase 订单详情没有提供对应的联系方式和配送说明，因此这些列留空。能识别为万智牌单卡的订单会填入商品类别。**UK Signed Large Letter (1st Class Signed For) (Online)** 会导出为处理器识别的对应 Signed For 服务名称。
+导出时按 `shipment-{idOrder}@cardmarket.com` 生成 `temporaryEmail`，用于 Click & Drop 的 **Email** 字段。电话和配送说明留空。能识别为万智牌单卡的订单会填入商品类别。**UK Signed Large Letter (1st Class Signed For) (Online)** 会导出为处理器识别的对应 Signed For 服务名称。
 
 CSV 包含该组全部订单。无法读取的收货地址、无法拆分的地址字段和缺失的寄送信息会写入 `issues`。处理器默认开启的 **Remove orders with issues** 会过滤这些行。
 

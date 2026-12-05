@@ -9,7 +9,7 @@ A Tampermonkey userscript for importing Royal Mail label tracking into Manabase 
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
 
-Current version **1.0.0**.
+Current version **1.0.1**.
 
 ## Pick Group CSV export
 
@@ -27,7 +27,7 @@ The export retains the 19 source columns used by the processor and the Click & D
 | Shipping address | `shippingAddressName`, `shippingAddressExtra`, `shippingAddressStreet`, `shippingAddressCity`, `shippingAddressZip`, `shippingAddressCountry` |
 | Existing Click & Drop mapping | `phone`, `temporaryEmail`, `articleCategories`, `articleValue`, `totalValue`, `currencyCode`, `note` |
 
-Contact and shipping-instruction columns are blank because the inspected Manabase order details supply no matching fields. The product category is populated for identifiable Magic singles. The export maps the **UK Signed Large Letter (1st Class Signed For) (Online)** label to the corresponding Signed For name recognised by the processor.
+The export generates `temporaryEmail` as `shipment-{idOrder}@cardmarket.com` for the Click & Drop **Email** field. Phone and shipping instructions are blank. The product category is populated for identifiable Magic singles. The export maps the **UK Signed Large Letter (1st Class Signed For) (Online)** label to the corresponding Signed For name recognised by the processor.
 
 The CSV includes every order in the group. An unavailable shipping address, an unresolved address field, or missing dispatch data is recorded in `issues`. The processor's default **Remove orders with issues** option filters those rows.
 

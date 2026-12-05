@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.0.0
+// @version      1.0.1
 // @description  Import Royal Mail tracking into Manabase and export Pick Group orders for Click & Drop.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -209,7 +209,8 @@
     if (!dateBought) issues.push('Order date unavailable');
     if (!articles || Number(articles) === 0) issues.push('Item quantity unavailable');
     return {
-      idOrder: order.orderId, PID: order.pid, ...address, shippingMethod, dateBought, articles,
+      idOrder: order.orderId, temporaryEmail: `shipment-${order.orderId}@cardmarket.com`,
+      PID: order.pid, ...address, shippingMethod, dateBought, articles,
       articleValue: articleValue.amount, totalValue: totalValue.amount, currencyCode: totalValue.currency,
       articleCategories: isMagicSingles ? 'Magic Single' : '', issues: issues.join(' / '),
     };
