@@ -2,6 +2,14 @@
 
 Versions are tracked separately for each userscript. Update checks use the `@version` in the userscript header.
 
+## 2026-12-04
+
+### P9 Manabase — 1.0.0
+
+- Add a bottom-right launcher for Royal Mail PDF tracking import and the Pick Group export setting.
+- Match label tracking by Cardmarket order number, preview changes, and verify each save through Manabase's tracking action.
+- Export the 19 source columns used by the Royal Mail CSV Processor and Click & Drop mapping, with PIDs based on group name and order position.
+
 ## 2026-12-03
 
 ### P9 TCGPowerTools — 1.3.2

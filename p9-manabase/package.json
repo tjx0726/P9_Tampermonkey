@@ -1,0 +1,9 @@
+{
+  "name": "p9-manabase",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "check": "node --check p9-manabase.user.js",
+    "test": "node --test test/*.test.cjs"
+  }
+}

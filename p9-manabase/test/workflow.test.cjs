@@ -1,0 +1,126 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  CSV_COLUMNS, parseLabelText, extractPdf, planLabels, formatOrderDate,
+  splitPostcode, extractAddress, serializeCsv, findTrackingForm,
+} = require('../p9-manabase.user.js');
+const { parseCsv, processCsv } = require('../../royal-mail-csv/royal-mail-csv.user.js');
+
+test('reads Click & Drop references with or without a SKU and handles split PDF text', () => {
+  const cases = [
+    'Customer Ref: 10704 / B01 (6) 9900000004',
+    'Customer Ref: 10704 / 9900000004',
+    'Customer Ref: 9900000004',
+    'Customer Ref: 10704 / 99000\n00004\n20\nx\nB01 (20)',
+    'Customer Ref: 10704 / 9900000004\n20× Week-1 A01 (20)',
+  ];
+  for (const ref of cases) {
+    assert.deepEqual(parseLabelText(`R35 A4\nQM\n9000 0004 0GB\n${ref}`, 1), {
+      page: 1, orderId: '9900000004', tracking: 'QM900000040GB', error: '',
+    });
+  }
+});
+
+test('keeps tracked, untracked, and ambiguous Royal Mail pages separate', async () => {
+  const pages = [
+    'QM900000040GB\nCustomer Ref: 9900000004',
+    '2nd Class\n00-000 000 0000-AAA BBB CCC\nCustomer Ref: 9900000005',
+    'QM900000053GB QM900000068GB\nCustomer Ref: 9900000006',
+    'QM900000072GB\nCustomer Ref: 9900000008\nCustomer Ref: unavailable',
+    '',
+  ];
+  let closed = false;
+  const pdfjs = { getDocument: () => ({
+    promise: Promise.resolve({
+      numPages: pages.length,
+      getPage: async (page) => ({
+        getTextContent: async () => ({ items: pages[page - 1].split('\n').map((str) => ({ str })) }),
+        cleanup() {},
+      }),
+    }),
+    destroy: async () => { closed = true; },
+  }) };
+  const rows = planLabels(await extractPdf(new Uint8Array(), pdfjs));
+  assert.equal(rows[0].tracking, 'QM900000040GB');
+  assert.equal(rows[0].blocked, '');
+  assert.match(rows[1].blocked, /No tracking/);
+  assert.match(rows[2].blocked, /Multiple/);
+  assert.match(rows[3].blocked, /Multiple/);
+  assert.match(rows[4].blocked, /text layer/);
+  assert.equal(closed, true);
+});
+
+test('deduplicates repeated labels and blocks conflicting order or tracking assignments', () => {
+  const one = parseLabelText('QM900000040GB\nCustomer Ref: 9900000004', 1);
+  const repeat = { ...one, page: 2 };
+  assert.match(planLabels([one, repeat])[1].blocked, /Duplicate/);
+  assert.ok(planLabels([one, { ...repeat, tracking: '' }]).every((row) => /Conflicting/.test(row.blocked)));
+  assert.ok(planLabels([one, { ...repeat, orderId: '9900000005' }]).every((row) => /shared/.test(row.blocked)));
+});
+
+test('exports the Cardmarket calendar day around UTC midnight and daylight saving', () => {
+  assert.equal(formatOrderDate('2026-01-16T23:18:15+00:00'), '2026-01-17T00:18:15+0100');
+  assert.equal(formatOrderDate('2026-07-07T22:10:00+00:00'), '2026-07-08T00:10:00+0200');
+  assert.equal(formatOrderDate(''), '');
+});
+
+test('splits rendered street, supplemental address, outward postcode and city', () => {
+  const address = [
+    ['STRONG', 'Example Customer'], ['BR', ''], ['#text', ' 10 Example Street '],
+    ['BR', ''], ['#text', 'Flat 4'], ['BR', ''], ['#text', 'E14 5AB London'],
+    ['BR', ''], ['#text', 'GB'],
+  ];
+  const extracted = extractAddress({ querySelector: () => ({
+    childNodes: address.map(([nodeName, textContent]) => ({ nodeName, textContent })),
+  }) });
+  assert.deepEqual(extracted, {
+    shippingAddressName: 'Example Customer',
+    shippingAddressStreet: '10 Example Street',
+    shippingAddressExtra: 'Flat 4',
+    shippingAddressCity: 'London',
+    shippingAddressZip: 'E14 5AB',
+    shippingAddressCountry: 'GB',
+  });
+  assert.deepEqual(splitPostcode('Harrow, HA1 2AB', 'GB'), { city: 'Harrow', zip: 'HA1 2AB' });
+  assert.deepEqual(splitPostcode('01234 Example Town', 'FR'), { city: 'Example Town', zip: '01234' });
+  assert.deepEqual(splitPostcode('1234 AB Amsterdam', 'NL'), { city: 'Amsterdam', zip: '1234 AB' });
+  assert.deepEqual(extractAddress({ querySelector: () => null }), {});
+});
+
+test('the minimal Pick Group CSV works with all default Royal Mail processor options', () => {
+  const csv = serializeCsv([
+    {
+      idOrder: '9900000004', dateBought: '2026-12-04T10:00:00+0100',
+      shippingMethod: 'Tracked 48 (Real Tracked Service)', PID: 'B01', articles: 7,
+      shippingAddressName: 'Exámple, "Customer"', shippingAddressStreet: '1 Example Road',
+      shippingAddressCity: 'London', shippingAddressZip: 'E14 5AB', shippingAddressCountry: 'GB',
+    },
+    { idOrder: '9900000005', PID: 'B02', issues: 'Shipping address unavailable' },
+  ]);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.equal(CSV_COLUMNS.length, 19);
+  assert.deepEqual(parseCsv(csv).headers, CSV_COLUMNS);
+  assert.equal(parseCsv(csv).rows[0][CSV_COLUMNS.indexOf('shippingAddressName')], 'Exámple, "Customer"');
+  const processed = processCsv(csv);
+  assert.equal(processed.stats.kept, 1);
+  const row = Object.fromEntries(processed.headers.map((column, index) => [column, processed.rows[0][index]]));
+  assert.equal(row.new_reference, '9900000004');
+  assert.equal(row.SKU, 'B01 (7)');
+  assert.equal(row.serviceCode, 'TRS48');
+  assert.equal(row.dateBought, '2026/12/04');
+});
+
+test('requires the exact tracking-only action and a native CSRF field', () => {
+  const input = { value: 'QM 9000 0004 0GB' };
+  const form = { method: 'post', querySelector: (selector) => selector.includes('csrf_token') ? { value: 'example-token' } : input };
+  const button = (action) => ({ form, getAttribute: () => action });
+  const root = { querySelectorAll: () => [
+    button('/orders/9900000004/ship'),
+    button('https://example.org/orders/9900000004/tracking'),
+    button('/orders/9900000004/tracking'),
+  ] };
+  assert.equal(findTrackingForm(root, '9900000004').current, 'QM900000040GB');
+  assert.equal(findTrackingForm(root, '9900000005'), null);
+  form.querySelector = (selector) => selector.includes('csrf_token') ? null : input;
+  assert.equal(findTrackingForm(root, '9900000004'), null);
+});

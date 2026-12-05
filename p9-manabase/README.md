@@ -1,0 +1,55 @@
+# P9 Manabase
+
+[English](README.md) · [中文](README.zh-CN.md)
+
+A Tampermonkey userscript for importing Royal Mail label tracking into Manabase and exporting Cardmarket Pick Group orders for the P9 Royal Mail CSV Processor.
+
+## Installation
+
+1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
+2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
+
+Current version **1.0.0**.
+
+## Pick Group CSV export
+
+1. Open a Pick Group in **Pickstream manager** and click **Export CSV** next to **Open in Pickstream**.
+2. Open the downloaded file in **P9 Royal Mail CSV Processor**. [English](../royal-mail-csv/README.md) · [中文](../royal-mail-csv/README.zh-CN.md)
+
+**Settings → Show Export CSV button on Pick Groups** is enabled by default and changes the page immediately.
+
+The export retains the 19 source columns used by the processor and the Click & Drop field mapping. PIDs use the displayed group name and the order's position in the group, with at least two digits. The first order in group B has PID `B01`.
+
+| Use | CSV columns |
+| --- | --- |
+| Order reference, label SKU and filtering | `idOrder`, `PID`, `articles`, `issues` |
+| Dispatch | `dateBought`, `shippingMethod` |
+| Shipping address | `shippingAddressName`, `shippingAddressExtra`, `shippingAddressStreet`, `shippingAddressCity`, `shippingAddressZip`, `shippingAddressCountry` |
+| Existing Click & Drop mapping | `phone`, `temporaryEmail`, `articleCategories`, `articleValue`, `totalValue`, `currencyCode`, `note` |
+
+Contact and shipping-instruction columns are blank because the inspected Manabase order details supply no matching fields. The product category is populated for identifiable Magic singles. The export maps the **UK Signed Large Letter (1st Class Signed For) (Online)** label to the corresponding Signed For name recognised by the processor.
+
+The CSV includes every order in the group. An unavailable shipping address, an unresolved address field, or missing dispatch data is recorded in `issues`. The processor's default **Remove orders with issues** option filters those rows.
+
+## Royal Mail tracking import
+
+1. Open **P9 Manabase → Add Tracking Number** and choose a Royal Mail shipping-label PDF with a text layer.
+2. Review the Cardmarket order ID, PDF tracking and current tracking, then select the orders to update. Identical values and untracked labels are skipped. Enable **Allow overwriting different tracking numbers** to replace a different value.
+3. Click **Add tracking to N selected orders**. Each save uses Manabase's **Save tracking** action and is followed by a fresh read of the order. If a save cannot be confirmed, use **Reload Orders and Recheck** to review the current values.
+
+The browser reads the PDF locally using a pinned PDF.js version loaded from jsDelivr. Import uses the print label's **Customer Ref** as the Cardmarket order number.
+
+```mermaid
+flowchart TD
+    A[Export a Pick Group] --> B[Process the CSV and generate Royal Mail labels]
+    B --> C[Choose the label PDF in P9 Manabase]
+    C --> D[Review and select matching Cardmarket orders]
+    D --> E[Save tracking and verify the order]
+```
+
+## Local checks
+
+```sh
+npm run check
+npm test
+```
