@@ -9,7 +9,7 @@ A Tampermonkey userscript for Pickstream, packing and shipping orders, importing
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and click **P9 Manabase**, which starts at the bottom right. Drag the button to move it. The browser remembers its position across pages and tabs.
 
-Current version **1.1.8**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.9**. The launcher and dialogs follow Manabase's light and dark themes.
 
 ## Settings
 
@@ -54,7 +54,9 @@ The CSV includes every order in the group. The `issues` column contains Manabase
 - **Ship** becomes available for packed orders with a native shipping action. Confirming shipment uses Manabase to update Cardmarket, then verifies the order status. Shipping is irreversible.
 - The fixed-width badge beside **Ship** shows the number of picking issues in red as **Issue: N**, or **No Issue** in grey when the order has none. When the issue count is visible, it replaces the duplicate **Picking notes** badge in the order summary. Expand the order to read its notes.
 
-On an order detail page, **Collection** appears to the right of **Mark as shipped**. The button is disabled while an internal Manabase order-note action is unavailable.
+On an order detail page, click **Collection** to the right of **Mark as shipped**. The button adds a Manabase Pickstream note reading `Collection` to each card line in the order's Pick Group. It skips lines that already have the note. If some saves fail, click **Collection** again to retry the remaining lines.
+
+These notes appear in Pickstream and in the CSV `issues` column. **Settings → Show Collection button on order details** controls the button.
 
 [Packing, unpacking, and shipping icons by Icons8](https://icons8.com/).
 

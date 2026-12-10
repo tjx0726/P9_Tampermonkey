@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.8
-// @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
+// @version      1.1.9
+// @description  Pickstream controls, packing and shipping, collection notes, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
 // @run-at       document-idle
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.8';
+  const VERSION = '1.1.9';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const FEATURE_SETTINGS = [
@@ -37,6 +37,7 @@
   const LAUNCHER_POSITION_KEY = 'p9.manabase.launcherPosition';
   const PACKED_KEY_PREFIX = 'p9.manabase.packedOrder.';
   const PACKING_FILTER_PARAM = 'p9_packing';
+  const COLLECTION_NOTE = 'Collection';
   const PACKING_ICONS = {
     pack: 'https://img.icons8.com/pastel-glyph/64/packing.png',
     unpack: 'https://img.icons8.com/pastel-glyph/64/unpacking.png',
@@ -178,15 +179,23 @@
     return issues;
   }
 
-  async function readGroupOrders(id, request = fetch) {
+  function verifyPickGroup(data, id) {
+    if (String(data?.id) !== id || !Array.isArray(data.orders)) throw new Error('Manabase did not return the expected Pick Group.');
+    return data;
+  }
+
+  async function fetchPickGroup(id, request) {
     if (!/^\d+$/.test(id)) throw new Error('Invalid Pick Group number.');
     const response = await request(`/pickstream/groups/${id}`, {
       headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin',
       redirect: 'error', signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) throw new Error(`Could not read Pick Group orders (HTTP ${response.status}).`);
-    const data = await response.json();
-    if (String(data?.id) !== id || !Array.isArray(data.orders)) throw new Error('Manabase did not return the expected Pick Group.');
+    return verifyPickGroup(await response.json(), id);
+  }
+
+  async function readGroupOrders(id, request = fetch) {
+    const data = await fetchPickGroup(id, request);
     const orders = new Map();
     for (const order of data.orders) {
       const orderId = String(order.cm_order_id);
@@ -197,6 +206,60 @@
       orders.set(orderId, { issues: pickingIssues(order), paid: order.status === 'paid' && !order.withdrawn });
     }
     return orders;
+  }
+
+  function collectionState(group, orderId) {
+    const matching = group.orders.filter((entry) => String(entry.cm_order_id) === orderId);
+    if (matching.length !== 1) throw new Error('Could not identify this order in its Pick Group. Refresh the order and try again.');
+    const [order] = matching;
+    if (!Array.isArray(order.articles) || !order.articles.length || !Array.isArray(order.picking_notes)) {
+      throw new Error('Manabase did not return the card lines and picking notes for this order.');
+    }
+    const articles = order.articles.map((article) => String(article?.id));
+    if (new Set(articles).size !== articles.length || articles.some((id) => !/^[1-9]\d*$/.test(id))) {
+      throw new Error('Manabase did not return valid card lines for this order.');
+    }
+    const noted = new Set(order.picking_notes
+      .filter((note) => note?.kind === 'note' && typeof note.text === 'string'
+        && note.text.trim().toLowerCase() === COLLECTION_NOTE.toLowerCase())
+      .map((note) => String(note.article_id)));
+    return { articles, noted, canAddNotes: order.can_report_issue && !order.withdrawn };
+  }
+
+  async function addCollectionNotes(groupId, orderId, { group, csrf }, request = fetch) {
+    const before = collectionState(verifyPickGroup(group, groupId), orderId);
+    const pending = before.articles.filter((id) => !before.noted.has(id));
+    if (!pending.length) return { added: 0, existing: before.articles.length, remaining: 0 };
+    if (!before.canAddNotes) throw new Error('Manabase does not allow picking notes on this order.');
+    if (!csrf) throw new Error('Manabase did not provide a Pickstream note form.');
+
+    for (const id of pending) {
+      // Reuse the same native idempotency key for this card line on retries.
+      const input = new TextEncoder().encode(`P9 Manabase Collection ${orderId} ${id}`);
+      const digest = await crypto.subtle.digest('SHA-256', input);
+      const key = Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      try {
+        const response = await request(`/pickstream/articles/${id}/issues`, {
+          method: 'POST', body: JSON.stringify({ kind: 'note', text: COLLECTION_NOTE }),
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'Idempotency-Key': key },
+          credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(12000),
+        });
+        if ([401, 403, 429].includes(response.status)) break;
+      } catch {
+        // A lost response can follow a successful write. Verify what was saved before retrying.
+        break;
+      }
+    }
+
+    let after;
+    try {
+      after = collectionState(await fetchPickGroup(groupId, request), orderId);
+    } catch {
+      throw new Error('Manabase could not verify the Collection notes. Click Collection to check again.');
+    }
+    const confirmed = after.articles.filter((id) => after.noted.has(id));
+    const existing = confirmed.filter((id) => before.noted.has(id)).length;
+    return { added: confirmed.length - existing, existing, remaining: after.articles.length - confirmed.length };
   }
 
   function formatOrderDate(value) {
@@ -377,7 +440,7 @@
     if (typeof module !== 'undefined') module.exports = {
       CSV_COLUMNS, parseBoxCode, parseLabelText, extractPdf, planLabels, readPickGroup, formatOrderDate,
       splitPostcode, extractAddress, orderToCsvRow, serializeCsv, pickingIssues, readGroupOrders,
-      findTrackingForm, saveTracking, shipOrder,
+      findTrackingForm, saveTracking, shipOrder, addCollectionNotes,
     };
     return;
   }
@@ -968,25 +1031,83 @@
     return button;
   }
 
+  async function loadCollectionGroup(id) {
+    const response = await fetch(`/pickstream?group=${id}`, {
+      cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error(`Could not open the Pick Group (HTTP ${response.status}).`);
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const pickstream = doc.getElementById('pickstream');
+    if (!pickstream?.dataset.bootstrap) throw new Error('Manabase did not return the Pickstream page for this order.');
+    const { group } = JSON.parse(pickstream.dataset.bootstrap);
+    return { group, csrf: pickstream.dataset.csrf };
+  }
+
   function installCollectionButton() {
     const id = /^\/orders\/(\d{8,15})\/?$/.exec(location.pathname)?.[1];
     if (!id) return;
-    const form = document.querySelector('main [data-order-detail] form[data-ship-form]');
-    const ship = form?.querySelector('button:not([formaction])');
-    if (ship?.type !== 'submit' || new URL(form.getAttribute('action'), ORIGIN).href !== `${ORIGIN}/orders/${id}/ship`) return;
+    const order = document.querySelector('main [data-order-detail]');
+    const form = order?.querySelector('form[data-ship-form]');
+    const ship = form && [...form.querySelectorAll('button:not([formaction])')].find((button) => button.type === 'submit');
+    if (!ship || new URL(form.getAttribute('action'), ORIGIN).href !== `${ORIGIN}/orders/${id}/ship`) return;
 
     const actions = document.createElement('div');
     actions.className = 'flex flex-wrap items-center gap-2';
     actions.dataset.p9CollectionActions = '';
-    // Manabase re-enables the form's buttons after saving tracking.
+    // The fieldset keeps Collection disabled during a batch even if Manabase re-enables form buttons.
     const availability = document.createElement('fieldset');
     availability.className = 'm-0 border-0 p-0';
-    availability.disabled = true;
-    availability.title = 'This page has no available Manabase order note action for recording collection.';
     const collection = createActionButton('Collection', 'btn btn-outline btn-sm');
-    collection.disabled = true;
-    collection.title = availability.title;
     availability.append(collection);
+    const status = document.createElement('p');
+    status.className = 'text-sm';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+
+    function showStatus(message, failed = false) {
+      status.hidden = false;
+      status.classList.toggle('text-error', failed);
+      status.textContent = message;
+    }
+
+    async function applyCollection() {
+      const linkedGroup = Array.from(order.querySelectorAll('a[href]'), (link) => link.origin === ORIGIN && groupId(link.pathname))
+        .find(Boolean);
+      if (!linkedGroup) {
+        showStatus('Add this order to a Pick Group before recording collection.', true);
+        return;
+      }
+      const { added, existing, remaining } = await addCollectionNotes(linkedGroup, id, await loadCollectionGroup(linkedGroup));
+      if (remaining) {
+        const saved = added + existing;
+        showStatus(`Collection recorded on ${saved} of ${saved + remaining} card lines. Click Collection to retry.`, true);
+      } else if (added) {
+        const skipped = existing ? ` Skipped ${existing} with an existing note.` : '';
+        showStatus(`Collection added to ${added} card ${added === 1 ? 'line' : 'lines'}.${skipped}`);
+      } else {
+        showStatus('All card lines already have a Collection note.');
+      }
+    }
+
+    collection.addEventListener('click', async () => {
+      if (availability.disabled || !featureEnabled('show-collection')) return;
+      availability.disabled = true;
+      showStatus('Checking Collection notes…');
+      try {
+        if (navigator.locks) {
+          await navigator.locks.request(`p9-manabase-collection-${id}`, { ifAvailable: true }, async (lock) => {
+            if (lock) await applyCollection();
+            else showStatus('Collection is being recorded in another tab.');
+          });
+        } else {
+          await applyCollection();
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      } finally {
+        availability.disabled = false;
+      }
+    });
 
     const style = document.createElement('style');
     style.textContent = '[data-p9-collection-actions] > button { width: auto; }';
@@ -996,10 +1117,12 @@
         if (!actions.isConnected) {
           ship.before(actions);
           actions.append(ship, availability);
+          actions.after(status);
         }
       } else if (actions.isConnected) {
         actions.before(ship);
         actions.remove();
+        status.remove();
       }
     };
   }

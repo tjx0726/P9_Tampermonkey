@@ -9,7 +9,7 @@
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
 2. 刷新 [Manabase](https://manabase.co.uk/)，点击默认在右下角的 **P9 Manabase**。拖动按钮即可移动，浏览器会记住它的位置并同步到其他页面和标签页。
 
-当前版本 **1.1.8**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
+当前版本 **1.1.9**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
 
 ## 设置
 
@@ -54,7 +54,9 @@ CSV 包含该组全部订单。`issues` 列逐行写入 Manabase 拣货备注和
 - 已打包且具备 Manabase 原生发货操作的订单可以点 **Ship**。确认后由 Manabase 提交到 Cardmarket，再读取订单状态进行验证。发货不可撤销。
 - **Ship** 旁的固定宽度胶囊用红色 **Issue: N** 显示拣货 issue 数量，没有 issue 时显示灰色 **No Issue**。显示 issue 数量时，订单摘要中的重复 **Picking notes** 提示会收起。展开订单可查看备注。
 
-订单详情页的 **Collection** 位于 **Mark as shipped** 右侧。在 Manabase 的内部订单备注操作可用之前，该按钮处于禁用状态。
+在订单详情页点击 **Mark as shipped** 右侧的 **Collection**，即可给该订单在 Pick Group 中的每条单卡记录添加一条内容为 `Collection` 的 Manabase Pickstream 备注。已有该备注的记录会自动跳过。如果部分备注保存失败，再次点击 **Collection** 可重试剩余记录。
+
+这些备注会显示在 Pickstream 和 CSV 的 `issues` 列中。通过 **Settings → Show Collection button on order details** 可开启或关闭按钮。
 
 [打包、拆包和发货图标由 Icons8 提供](https://icons8.com/)。
 

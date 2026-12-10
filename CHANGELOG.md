@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.9
+
+- Enable **Collection** on order details. Add a Manabase picking note to each card line in the order's Pick Group, skip existing `Collection` notes, and verify saved notes so interrupted batches can be retried.
+
 ### P9 Manabase — 1.1.8
 
 - Hide the duplicate **Picking notes** badge whenever the order summary shows its issue count.

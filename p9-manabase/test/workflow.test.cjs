@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   CSV_COLUMNS, parseBoxCode, parseLabelText, extractPdf, planLabels, formatOrderDate,
   splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm, pickingIssues, readGroupOrders, shipOrder,
+  addCollectionNotes,
 } = require('../p9-manabase.user.js');
 const { parseCsv, processCsv } = require('../../royal-mail-csv/royal-mail-csv.user.js');
 
@@ -166,6 +167,83 @@ test('reads Manabase group issue data and paid eligibility keyed by Cardmarket o
   assert.deepEqual(orders.get('9900000004'), { paid: true, issues: [] });
   assert.deepEqual(orders.get('9900000005'), { paid: false, issues: ['Test Card — Missing'] });
   await assert.rejects(readGroupOrders('111', async () => Response.json({ id: 112, orders: [] })), /expected Pick Group/);
+});
+
+test('adds one Collection note per card line only on the current order and skips existing notes', async () => {
+  const order = {
+    cm_order_id: 9900000004, can_report_issue: true, withdrawn: false,
+    articles: [{ id: 11, count: 3 }, { id: 12, count: 2 }, { id: 13, count: 1 }],
+    picking_notes: [
+      { article_id: '12', kind: 'note', text: ' collection ' },
+      { article_id: 11, kind: 'note', text: 'Check foil' },
+      { article_id: 13, kind: 'missing', text: 'Collection' },
+    ],
+  };
+  const other = { cm_order_id: '9900000005', articles: [{ id: 14, count: 1 }], picking_notes: [] };
+  const group = { id: 111, orders: [other, order] };
+  const originalNotes = [...order.picking_notes];
+  const attempts = [];
+  const request = async (url, options) => {
+    if (url === '/pickstream/groups/111') {
+      return Response.json({ ...group, orders: [other, { ...order, articles: [...order.articles].reverse() }] });
+    }
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.headers['X-CSRFToken'], 'example-token');
+    assert.match(options.headers['Idempotency-Key'], /^[0-9a-f]{32}$/);
+    const id = /^\/pickstream\/articles\/(11|13)\/issues$/.exec(url)?.[1];
+    assert.ok(id, `Unexpected note endpoint ${url}`);
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body, { kind: 'note', text: 'Collection' });
+    attempts.push(id);
+    order.picking_notes.push({ article_id: id, ...body });
+    return Response.json({ pick_issue: 'note' });
+  };
+  assert.deepEqual(await addCollectionNotes('111', '9900000004', { group, csrf: 'example-token' }, request),
+    { added: 2, existing: 1, remaining: 0 });
+  assert.deepEqual(order.picking_notes.slice(0, 3), originalNotes);
+  assert.deepEqual(attempts, ['11', '13']);
+  assert.deepEqual(other.picking_notes, []);
+  assert.deepEqual(await addCollectionNotes('111', '9900000004', { group }, () => assert.fail('All notes already exist')),
+    { added: 0, existing: 3, remaining: 0 });
+});
+
+test('verifies partial saves and retries only the remaining Collection notes with the same request keys', async () => {
+  const order = {
+    cm_order_id: '9900000004', can_report_issue: true,
+    articles: [21, 22, 23, 24].map((id) => ({ id })), picking_notes: [],
+  };
+  const group = { id: 111, orders: [order] };
+  const attempts = [];
+  let firstPass = true;
+  const request = async (url, options) => {
+    if (url === '/pickstream/groups/111') return Response.json(group);
+    const id = /^\/pickstream\/articles\/(2[1-4])\/issues$/.exec(url)?.[1];
+    assert.ok(id, `Unexpected note endpoint ${url}`);
+    attempts.push({ id, key: options.headers['Idempotency-Key'] });
+    if (firstPass && id === '22') return new Response(null, { status: 500 });
+    order.picking_notes.push({ article_id: id, ...JSON.parse(options.body) });
+    if (firstPass && id === '23') throw new TypeError('Response lost after save');
+    return Response.json({ pick_issue: 'note' });
+  };
+  const source = { group, csrf: 'example-token' };
+  assert.deepEqual(await addCollectionNotes('111', '9900000004', source, request), { added: 2, existing: 0, remaining: 2 });
+  firstPass = false;
+  assert.deepEqual(await addCollectionNotes('111', '9900000004', source, request), { added: 2, existing: 2, remaining: 0 });
+  assert.deepEqual(attempts.map(({ id }) => id), ['21', '22', '23', '22', '24']);
+  assert.equal(attempts[1].key, attempts[3].key);
+  assert.equal(new Set(attempts.map(({ key }) => key)).size, 4);
+});
+
+test('does not write Collection notes for an unverified or non-editable Pick Group order', async () => {
+  const request = () => assert.fail('Unexpected Manabase request');
+  const source = {
+    group: { id: 111, orders: [{ cm_order_id: '9900000004', withdrawn: true, can_report_issue: true, articles: [{ id: 21 }], picking_notes: [] }] },
+    csrf: 'example-token',
+  };
+  await assert.rejects(addCollectionNotes('112', '9900000004', source, request), /expected Pick Group/);
+  await assert.rejects(addCollectionNotes('111', '9900000005', source, request), /identify this order/);
+  await assert.rejects(addCollectionNotes('111', '9900000004', source, request), /does not allow picking notes/);
 });
 
 test('shipment skips a paid-order transition if the fresh state is shipped or cancelled', async () => {
