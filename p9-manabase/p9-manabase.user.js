@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.3
+// @version      1.1.4
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.3';
+  const VERSION = '1.1.4';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -112,6 +112,10 @@
 
   function groupId(pathname) {
     return pathname.match(/^\/pickstream\/manager\/(\d+)\/?$/)?.[1];
+  }
+
+  function packingGroupId(pathname) {
+    return pathname.match(/^\/orders\/packing\/(\d+)\/?$/)?.[1];
   }
 
   function pickstreamLink(doc, id) {
@@ -823,13 +827,28 @@
     exportNoticeTimeout = setTimeout(() => { notice.hidden = true; }, failed ? 20000 : 9000);
   }
 
+  async function readExportGroup() {
+    const managerId = groupId(location.pathname);
+    if (managerId) return readPickGroup(document, managerId);
+
+    const id = packingGroupId(location.pathname);
+    if (!id) throw new Error('This page is not a Pick Group.');
+    const response = await fetch(`/pickstream/manager/${id}`, {
+      cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error(`Could not load the Pick Group (HTTP ${response.status}).`);
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    if (!pickstreamLink(doc, id)) throw new Error('Manabase did not return the expected Pick Group manager page.');
+    return readPickGroup(doc, id);
+  }
+
   async function exportGroup() {
     if (exporting) return;
     const button = exportButton;
     exporting = button.disabled = true;
     button.textContent = 'Exporting…';
     try {
-      const group = readPickGroup(document, groupId(location.pathname));
+      const group = await readExportGroup();
       const groupOrders = await readGroupOrders(group.id);
       if (group.orders.some((order) => !groupOrders.has(order.orderId))) {
         throw new Error('The Pick Group changed. Reload the page and export again.');
@@ -862,20 +881,22 @@
   }
 
   function syncExportButton() {
-    const id = groupId(location.pathname);
+    const packingId = packingGroupId(location.pathname);
+    const id = packingId || groupId(location.pathname);
     const anchor = id && get('show-export').checked && pickstreamLink(document, id);
     if (!anchor) {
       exportButton?.remove();
       return;
     }
     if (!exportButton) {
-      exportButton = document.createElement('button');
-      exportButton.type = 'button';
-      exportButton.className = 'btn btn-sm';
-      exportButton.textContent = 'Export CSV';
+      exportButton = createActionButton('Export CSV', 'btn btn-sm');
       exportButton.addEventListener('click', exportGroup);
     }
-    if (anchor.nextElementSibling !== exportButton) anchor.after(exportButton);
+    if (packingId) {
+      if (anchor.previousElementSibling !== exportButton) anchor.before(exportButton);
+    } else if (anchor.nextElementSibling !== exportButton) {
+      anchor.after(exportButton);
+    }
   }
 
   function createActionButton(label, className = '') {
@@ -1234,9 +1255,9 @@
     stop = true;
     get('stop').disabled = true;
   });
+  const packingId = packingGroupId(location.pathname);
+  if (packingId) installPacking(packingId);
   bindVisibilitySetting('show-export', EXPORT_KEY, syncExportButton);
   bindVisibilitySetting('show-box-codes', BOX_CODES_KEY, (enabled) => showPickstreamBoxCodes?.(enabled));
   window.addEventListener('pageshow', syncExportButton);
-  const packingId = location.pathname.match(/^\/orders\/packing\/(\d+)\/?$/)?.[1];
-  if (packingId) installPacking(packingId);
 })();

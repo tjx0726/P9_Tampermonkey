@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.4
+
+- Add the existing Pick Group **Export CSV** action to the packing page, immediately before **Open Pickstream**.
+
 ### P9 Manabase — 1.1.3
 
 - Show an aligned, fixed-width picking issue badge beside each order's shipping controls.

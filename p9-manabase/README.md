@@ -9,7 +9,7 @@ A Tampermonkey userscript for Pickstream, packing and shipping orders, importing
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
 
-Current version **1.1.3**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.4**. The launcher and dialogs follow Manabase's light and dark themes.
 
 ## Pickstream box codes
 
@@ -21,7 +21,7 @@ The **✓ Pick** button shows one dot for each copy on the card line.
 
 ## Pick Group CSV export
 
-1. Open a Pick Group in **Pickstream manager** and click **Export CSV** next to **Open in Pickstream**.
+1. Click **Export CSV** next to **Open in Pickstream** in **Pickstream manager**, or immediately to the left of **Open Pickstream** on the group's packing page. Both buttons export the same file for the group.
 2. Open the downloaded file in **P9 Royal Mail CSV Processor**. [English](../royal-mail-csv/README.md) · [中文](../royal-mail-csv/README.zh-CN.md)
 
 **Settings → Show Export CSV button on Pick Groups** is enabled by default and changes the page immediately.

@@ -9,7 +9,7 @@
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
 2. 刷新 [Manabase](https://manabase.co.uk/)，点击右下角的 **P9 Manabase**。
 
-当前版本 **1.1.3**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
+当前版本 **1.1.4**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
 
 ## Pickstream 的 box code
 
@@ -21,7 +21,7 @@
 
 ## 导出 Pick Group CSV
 
-1. 在 **Pickstream manager** 中打开一个 Pick Group，点击 **Open in Pickstream** 旁的 **Export CSV**。
+1. 点击 **Pickstream manager** 中 **Open in Pickstream** 旁的 **Export CSV**，或点击该组打包页面上 **Open Pickstream** 左侧的 **Export CSV**。两个入口导出同一个订单组的相同文件。
 2. 用 **P9 Royal Mail CSV Processor** 打开下载的文件。[English](../royal-mail-csv/README.md) · [中文](../royal-mail-csv/README.zh-CN.md)
 
 **Settings → Show Export CSV button on Pick Groups** 默认开启，切换后立即生效。
