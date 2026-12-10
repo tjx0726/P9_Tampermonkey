@@ -2,20 +2,22 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-A Tampermonkey userscript for highlighting Pickstream box codes, importing Royal Mail label tracking into Manabase, and exporting Cardmarket Pick Group orders for the P9 Royal Mail CSV Processor.
+A Tampermonkey userscript for Pickstream, packing and shipping orders, importing Royal Mail label tracking, and exporting Pick Group orders for the P9 Royal Mail CSV Processor.
 
 ## Installation
 
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
 
-Current version **1.0.4**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.0**. The launcher and dialogs follow Manabase's light and dark themes.
 
 ## Pickstream box codes
 
 In Pickstream, a comment ending in a dot-delimited box code such as `.C3.` or `.G5.10.` adds a gold badge immediately after the language flag in the card's info overlay.
 
 **Settings → Show box codes in Pickstream** is enabled by default. Changes apply immediately and are remembered across pages and tabs.
+
+The **✓ Pick** button shows one dot for each copy on the card line.
 
 ## Pick Group CSV export
 
@@ -35,7 +37,15 @@ The export retains the 19 source columns used by the processor and the Click & D
 
 The export generates `temporaryEmail` as `shipment-{idOrder}@cardmarket.com` for the Click & Drop **Email** field. Phone and shipping instructions are blank. The product category is populated for identifiable Magic singles. The export maps the **UK Signed Large Letter (1st Class Signed For) (Online)** label to the corresponding Signed For name recognised by the processor.
 
-The CSV includes every order in the group. An unavailable shipping address, an unresolved address field, or missing dispatch data is recorded in `issues`. The processor's default **Remove orders with issues** option filters those rows.
+The CSV includes every order in the group. The `issues` column contains Manabase picking notes and missing-card flags, with one entry per line and a blank value for unflagged orders. The processor's default **Remove orders with issues** option filters flagged rows. The export also shows a separate warning for missing shipping fields.
+
+## Packing and shipping
+
+- **Mark Orders Packed** and **Mark Orders Shipped** appear next to **Open Pickstream**. When the group has picking issues, select **All Orders** or **No-issue Orders**.
+- Use **Pack** or **Unpack** next to an individual order's status. Packed status is saved in the browser profile and shared across its tabs.
+- **Ship** becomes available for packed orders with a native shipping action. Confirming shipment uses Manabase to update Cardmarket, then verifies the order status. Shipping is irreversible.
+
+[Packing, unpacking, and shipping icons by Icons8](https://icons8.com/).
 
 ## Royal Mail tracking import
 

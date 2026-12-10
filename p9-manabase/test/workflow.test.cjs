@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   CSV_COLUMNS, parseBoxCode, parseLabelText, extractPdf, planLabels, formatOrderDate,
-  splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm,
+  splitPostcode, extractAddress, orderToCsvRow, serializeCsv, findTrackingForm, pickingIssues, readGroupOrders, shipOrder,
 } = require('../p9-manabase.user.js');
 const { parseCsv, processCsv } = require('../../royal-mail-csv/royal-mail-csv.user.js');
 
@@ -124,6 +124,55 @@ test('the minimal Pick Group CSV works with all default Royal Mail processor opt
   assert.equal(row.SKU, 'B01 (7)');
   assert.equal(row.serviceCode, 'TRS48');
   assert.equal(row.dateBought, '2026/12/04');
+});
+
+test('exports Manabase missing markers and picking notes once per source record', () => {
+  const issues = pickingIssues({
+    articles: [
+      { id: 11, name: 'Sample One', pick_issue: 'missing' },
+      { id: 12, name: 'Sample Two', pick_issue: null },
+      { id: 13, name: 'Sample Three', pick_issue: 'missing' },
+    ],
+    picking_notes: [
+      { article_id: '11', card: 'Sample One', kind: 'missing', text: '' },
+      { article_id: 12, card: 'Sample Two', kind: 'note', text: 'Check foil, "etched"' },
+    ],
+  });
+  assert.deepEqual(issues, ['Sample One — Missing', 'Sample Two — Check foil, "etched"', 'Sample Three — Missing']);
+  const root = { querySelector: () => null, querySelectorAll: () => [] };
+  const rows = [
+    orderToCsvRow(root, { orderId: '9900000004', pid: 'B01', issues }),
+    orderToCsvRow(root, { orderId: '9900000005', pid: 'B02', issues: [] }),
+  ];
+  const parsed = parseCsv(serializeCsv(rows));
+  const issueColumn = parsed.headers.indexOf('issues');
+  assert.equal(parsed.rows[0][issueColumn], issues.join('\n'));
+  assert.equal(parsed.rows[1][issueColumn], '');
+  assert.equal(rows[1].validation[0], 'Shipping address unavailable');
+});
+
+test('reads Manabase group issue data and paid eligibility keyed by Cardmarket order', async () => {
+  const paid = { cm_order_id: 9900000004, status: 'paid', withdrawn: false, articles: [], picking_notes: [] };
+  const shipped = {
+    cm_order_id: '9900000005', status: 'sent', articles: [{ id: 8, name: 'Test Card', pick_issue: 'missing' }],
+    picking_notes: [],
+  };
+  const request = async (path, options) => {
+    assert.equal(path, '/pickstream/groups/111');
+    assert.equal(options.headers.Accept, 'application/json');
+    return Response.json({ id: 111, orders: [paid, shipped] });
+  };
+  const orders = await readGroupOrders('111', request);
+  assert.deepEqual(orders.get('9900000004'), { paid: true, issues: [] });
+  assert.deepEqual(orders.get('9900000005'), { paid: false, issues: ['Test Card — Missing'] });
+  await assert.rejects(readGroupOrders('111', async () => Response.json({ id: 112, orders: [] })), /expected Pick Group/);
+});
+
+test('shipment skips a paid-order transition if the fresh state is shipped or cancelled', async () => {
+  const doc = (textContent) => ({ querySelector: () => ({ textContent }) });
+  const request = () => assert.fail('Ship cannot be called on these orders');
+  assert.deepEqual(await shipOrder('9900000004', async () => doc('Shipped'), request), { state: 'shipped', changed: false });
+  assert.deepEqual(await shipOrder('9900000004', async () => doc('Cancelled'), request), { reason: 'The order is no longer paid.' });
 });
 
 test('requires the exact tracking-only action and a native CSRF field', () => {

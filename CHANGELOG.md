@@ -2,6 +2,14 @@
 
 Versions are tracked separately for each userscript. Update checks use the `@version` in the userscript header.
 
+## 2026-12-10
+
+### P9 Manabase — 1.1.0
+
+- Export Manabase picking notes and missing-card flags in the Pick Group CSV's `issues` column.
+- Show a quantity dot for each copy on the Pickstream **Pick** button.
+- Add row and batch packing and shipping controls, with browser-local packed status, issue-based bulk selection, and Cardmarket shipment verification.
+
 ## 2026-12-05
 
 ### P9 Manabase — 1.0.4

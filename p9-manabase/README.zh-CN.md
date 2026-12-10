@@ -2,20 +2,22 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-用于突出显示 Pickstream 的 box code、将 Royal Mail 面单的 tracking 导入 Manabase，以及导出供 P9 Royal Mail CSV Processor 使用的 Cardmarket Pick Group 订单。
+用于 Pickstream 拣货、打包和发货、导入 Royal Mail 面单的 tracking，以及导出供 P9 Royal Mail CSV Processor 使用的 Pick Group 订单。
 
 ## 安装
 
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
 2. 刷新 [Manabase](https://manabase.co.uk/)，点击右下角的 **P9 Manabase**。
 
-当前版本 **1.0.4**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
+当前版本 **1.1.0**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
 
 ## Pickstream 的 box code
 
 在 Pickstream 中，如果备注末尾有 `.C3.` 或 `.G5.10.` 这种由点号包住的 box code，卡片图片上的信息条会在语言国旗右侧显示金色标签。
 
 **Settings → Show box codes in Pickstream** 默认开启，切换后立即生效，设置会在页面和标签页之间保留。
+
+**✓ Pick** 按钮上的圆点数量与该行的卡牌数量一致。
 
 ## 导出 Pick Group CSV
 
@@ -35,7 +37,15 @@
 
 导出时按 `shipment-{idOrder}@cardmarket.com` 生成 `temporaryEmail`，用于 Click & Drop 的 **Email** 字段。电话和配送说明留空。能识别为万智牌单卡的订单会填入商品类别。**UK Signed Large Letter (1st Class Signed For) (Online)** 会导出为处理器识别的对应 Signed For 服务名称。
 
-CSV 包含该组全部订单。无法读取的收货地址、无法拆分的地址字段和缺失的寄送信息会写入 `issues`。处理器默认开启的 **Remove orders with issues** 会过滤这些行。
+CSV 包含该组全部订单。`issues` 列逐行写入 Manabase 拣货备注和缺卡标记，无 issue 时留空。处理器默认开启的 **Remove orders with issues** 会过滤这些订单。缺失的寄送字段会在导出时单独提示。
+
+## 打包和发货
+
+- **Mark Orders Packed** 和 **Mark Orders Shipped** 位于 **Open Pickstream** 旁。组内有拣货 issue 时，可以选择 **All Orders** 或 **No-issue Orders**。
+- 用每个订单状态旁的 **Pack** 或 **Unpack** 更改打包状态。该状态保存在当前浏览器配置中，并在该配置的标签页间共享。
+- 已打包且具备 Manabase 原生发货操作的订单可以点 **Ship**。确认后由 Manabase 提交到 Cardmarket，再读取订单状态进行验证。发货不可撤销。
+
+[打包、拆包和发货图标由 Icons8 提供](https://icons8.com/)。
 
 ## 导入 Royal Mail tracking
 
