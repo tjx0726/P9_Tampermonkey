@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.6
+
+- Add **Unpacked** and **Packed** tabs to **Orders** using the browser's packed status for paid orders.
+
 ### P9 Manabase — 1.1.5
 
 - Make the floating launcher draggable and remember its position across pages and tabs in the same browser.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.5
+// @version      1.1.6
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,13 +18,14 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.5';
+  const VERSION = '1.1.6';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
   const BOX_CODES_KEY = 'p9.manabase.showPickstreamBoxCodes';
   const LAUNCHER_POSITION_KEY = 'p9.manabase.launcherPosition';
   const PACKED_KEY_PREFIX = 'p9.manabase.packedOrder.';
+  const PACKING_FILTER_PARAM = 'p9_packing';
   const PACKING_ICONS = {
     pack: 'https://img.icons8.com/pastel-glyph/64/packing.png',
     unpack: 'https://img.icons8.com/pastel-glyph/64/unpacking.png',
@@ -918,6 +919,196 @@
     return button;
   }
 
+  function isOrderPacked(id) {
+    return localStorage.getItem(PACKED_KEY_PREFIX + id) === 'true';
+  }
+
+  async function readPaidOrderRows(paidUrl, signal) {
+    const url = new URL(paidUrl);
+    url.searchParams.set('per_page', '100');
+    url.searchParams.delete(PACKING_FILTER_PARAM);
+    const orders = new Map();
+    for (let page = 1; ; page += 1) {
+      url.searchParams.set('page', String(page));
+      const response = await fetch(url, {
+        cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      });
+      if (!response.ok) throw new Error(`Could not load paid orders (HTTP ${response.status}).`);
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const table = doc.querySelector('main [data-orders-list] table');
+      const body = table?.tBodies[0];
+      if (!body) throw new Error('Manabase did not return the order list.');
+
+      let dateHeading;
+      for (const row of body.rows) {
+        const id = row.dataset.orderId;
+        if (row.cells[0]?.tagName === 'TH') dateHeading = row;
+        if (/^\d{8,15}$/.test(id ?? '') && text(row.querySelector('[data-order-state]')) === 'Paid' && !orders.has(id)) {
+          orders.set(id, { id, row, dateHeading });
+        }
+      }
+      const pager = table.parentElement.nextElementSibling?.querySelector('nav');
+      const next = [...(pager?.querySelectorAll('a[href]') ?? [])].find((link) => text(link) === 'Next');
+      if (!next) return [...orders.values()];
+      if (new URL(next.getAttribute('href'), ORIGIN).searchParams.get('page') !== String(page + 1)) {
+        throw new Error('Manabase returned unexpected order pagination.');
+      }
+    }
+  }
+
+  function installOrderPackingFilters() {
+    const main = document.querySelector('main');
+    const paidLink = [...(main?.querySelectorAll('nav a[href]') ?? [])].find((link) => text(link) === 'Paid');
+    const list = main?.querySelector('[data-orders-list]');
+    const table = list?.querySelector('table');
+    const body = table?.tBodies[0];
+    if (!paidLink || !body) return;
+
+    const paidUrl = new URL(paidLink.getAttribute('href'), ORIGIN);
+    if (paidUrl.origin !== ORIGIN || paidUrl.pathname !== '/orders' || paidUrl.searchParams.get('status') !== 'paid') return;
+    const currentUrl = new URL(location.href);
+    const paidStatuses = currentUrl.searchParams.getAll('status').filter(Boolean);
+    const requested = currentUrl.searchParams.get(PACKING_FILTER_PARAM);
+    const active = paidStatuses.length > 0 && paidStatuses.every((status) => status === 'paid')
+      && (requested === 'packed' || requested === 'unpacked');
+    const filters = [['unpacked', 'Unpacked'], ['packed', 'Packed']];
+    paidLink.after(...filters.map(([value, label]) => {
+      const link = document.createElement('a');
+      const url = new URL(paidUrl);
+      url.searchParams.set(PACKING_FILTER_PARAM, value);
+      url.searchParams.delete('page');
+      const selected = active && requested === value;
+      link.href = url;
+      link.textContent = label;
+      link.className = `btn btn-sm ${selected ? 'btn-primary' : 'btn-outline'}`;
+      if (selected) link.setAttribute('aria-current', 'page');
+      return link;
+    }));
+    if (!active) return;
+
+    paidLink.classList.remove('btn-primary');
+    paidLink.classList.add('btn-outline');
+    paidLink.removeAttribute('aria-current');
+    const form = main.querySelector('form[method="get"]');
+    if (form) {
+      const field = document.createElement('input');
+      field.type = 'hidden';
+      field.name = PACKING_FILTER_PARAM;
+      field.value = requested;
+      form.append(field);
+    }
+
+    const tableContainer = table.parentElement;
+    const count = tableContainer.previousElementSibling?.querySelector('p');
+    const footer = tableContainer.nextElementSibling ?? document.createElement('div');
+    footer.className = 'flex flex-col gap-3 border-t border-base-300 px-4 py-4 sm:flex-row sm:items-center sm:justify-between';
+    if (!footer.parentElement) tableContainer.after(footer);
+    const summary = document.createElement('p');
+    summary.className = 'text-sm text-base-content/70';
+    summary.setAttribute('role', 'status');
+    const pager = document.createElement('nav');
+    pager.className = 'join flex-wrap';
+    pager.setAttribute('aria-label', 'Order pages');
+    const previous = createActionButton('Previous', 'join-item btn btn-sm');
+    const next = createActionButton('Next', 'join-item btn btn-sm');
+    const pageLabel = document.createElement('span');
+    pageLabel.className = 'join-item btn btn-sm btn-active';
+    pager.append(previous, pageLabel, next);
+    footer.replaceChildren(summary, pager);
+
+    const pageSize = Number(paidUrl.searchParams.get('per_page')) || 25;
+    let page = Number.parseInt(currentUrl.searchParams.get('page'), 10) || 1;
+    let orders = [];
+    let request;
+    let refreshTimer;
+
+    function showMessage(message) {
+      body.replaceChildren();
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = table.tHead?.rows[0]?.cells.length ?? 1;
+      cell.className = 'px-4 py-8 text-center text-base-content/70';
+      cell.textContent = message;
+    }
+
+    function renderOrders() {
+      const matching = orders.filter(({ id }) => isOrderPacked(id) === (requested === 'packed'));
+      const totalPages = Math.max(1, Math.ceil(matching.length / pageSize));
+      page = Math.min(totalPages, Math.max(1, page));
+      const start = (page - 1) * pageSize;
+      const visible = matching.slice(start, start + pageSize);
+      if (count) count.textContent = `${matching.length} order${matching.length === 1 ? '' : 's'}`;
+      if (visible.length) {
+        const rows = [];
+        let lastDate;
+        for (const { row, dateHeading } of visible) {
+          if (dateHeading && text(dateHeading) !== lastDate) {
+            lastDate = text(dateHeading);
+            rows.push(document.importNode(dateHeading, true));
+          }
+          rows.push(document.importNode(row, true));
+        }
+        body.replaceChildren(...rows);
+      } else {
+        showMessage(`No ${requested} orders match these filters.`);
+      }
+      summary.textContent = visible.length ? `Showing ${start + 1}–${start + visible.length} of ${matching.length} orders.` : '';
+      previous.disabled = page === 1;
+      next.disabled = page === totalPages;
+      pageLabel.textContent = `${page} / ${totalPages}`;
+      pager.hidden = totalPages === 1;
+
+      const url = new URL(location.href);
+      if (page === 1) url.searchParams.delete('page');
+      else url.searchParams.set('page', String(page));
+      if (url.href !== location.href) history.replaceState(history.state, '', url);
+    }
+
+    function goToPage(offset) {
+      page += offset;
+      renderOrders();
+      tableContainer.scrollIntoView({ block: 'start' });
+    }
+    previous.addEventListener('click', () => goToPage(-1));
+    next.addEventListener('click', () => goToPage(1));
+
+    async function refreshOrders() {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      if (count) count.textContent = requested === 'packed' ? 'Packed orders' : 'Unpacked orders';
+      summary.textContent = '';
+      pager.hidden = true;
+      list.setAttribute('aria-busy', 'true');
+      showMessage(`Loading ${requested} orders…`);
+      try {
+        const result = await readPaidOrderRows(paidUrl, controller.signal);
+        if (controller.signal.aborted) return;
+        orders = result;
+        renderOrders();
+      } catch (error) {
+        if (!controller.signal.aborted) showMessage(error.message);
+      } finally {
+        if (request === controller) {
+          list.removeAttribute('aria-busy');
+          request = null;
+        }
+      }
+    }
+
+    function scheduleRefresh() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => { if (!document.hidden) void refreshOrders(); }, 150);
+    }
+    window.addEventListener('storage', ({ key }) => {
+      if (key === null || key.startsWith(PACKED_KEY_PREFIX)) scheduleRefresh();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) scheduleRefresh();
+    });
+    void refreshOrders();
+  }
+
   function labelOrderAction(button, label, icon) {
     if (button.textContent === label) return;
     const image = document.createElement('img');
@@ -945,8 +1136,7 @@
     `;
     document.head.append(packingStyle);
     const orders = [];
-    const packedKey = (order) => PACKED_KEY_PREFIX + order.id;
-    const packed = (order) => localStorage.getItem(packedKey(order)) === 'true';
+    const packed = (order) => isOrderPacked(order.id);
     const paid = (order) => order.row.dataset.shipped !== 'yes' && text(order.state).toLowerCase() === 'paid';
     const canPack = (order) => paid(order) && !packed(order);
     const canUnpack = (order) => paid(order) && packed(order);
@@ -972,8 +1162,9 @@
     openPickstream.before(...bulkButtons.map(({ button }) => button));
 
     function setPacked(order, value) {
-      if (value) localStorage.setItem(packedKey(order), 'true');
-      else localStorage.removeItem(packedKey(order));
+      const key = PACKED_KEY_PREFIX + order.id;
+      if (value) localStorage.setItem(key, 'true');
+      else localStorage.removeItem(key);
     }
 
     function render() {
@@ -1368,6 +1559,7 @@
   });
   const packingId = packingGroupId(location.pathname);
   if (packingId) installPacking(packingId);
+  if (/^\/orders\/?$/.test(location.pathname)) installOrderPackingFilters();
   bindVisibilitySetting('show-export', EXPORT_KEY, syncExportButton);
   bindVisibilitySetting('show-box-codes', BOX_CODES_KEY, (enabled) => showPickstreamBoxCodes?.(enabled));
   window.addEventListener('pageshow', syncExportButton);
