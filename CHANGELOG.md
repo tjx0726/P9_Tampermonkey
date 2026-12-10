@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.1
+
+- Let **Mark Orders Shipped** include eligible unpacked orders and warn that confirming forces an irreversible shipment update on Cardmarket.
+
 ### P9 Manabase — 1.1.0
 
 - Export Manabase picking notes and missing-card flags in the Pick Group CSV's `issues` column.

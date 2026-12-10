@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.0
+// @version      1.1.1
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -607,9 +607,10 @@
         <small><a class="icon-credit" href="https://icons8.com/" target="_blank" rel="noopener noreferrer">Packing and shipping icons by Icons8</a></small>
       </section>
     </dialog>
-    <dialog id="packing-dialog" aria-labelledby="packing-title">
+    <dialog id="packing-dialog" aria-labelledby="packing-title" aria-describedby="packing-description packing-warning">
       <div class="row head"><h2 id="packing-title"></h2><button id="packing-cancel" type="button" aria-label="Cancel packing action">×</button></div>
       <p id="packing-description"></p>
+      <p id="packing-warning" class="notice error" hidden></p>
       <div id="packing-choices" class="row"></div>
     </dialog>`;
   document.body.append(host);
@@ -906,8 +907,9 @@
     const packedKey = (order) => PACKED_KEY_PREFIX + order.id;
     const packed = (order) => localStorage.getItem(packedKey(order)) === 'true';
     const paid = (order) => order.row.dataset.shipped !== 'yes' && text(order.state).toLowerCase() === 'paid';
-    const eligible = (order, shipping) => paid(order) && (shipping
-      ? packed(order) && Boolean(findShipmentForm(order.row, order.id)) : !packed(order));
+    const canPack = (order) => paid(order) && !packed(order);
+    const canShip = (order) => paid(order) && Boolean(findShipmentForm(order.row, order.id));
+    const canShipIndividually = (order) => packed(order) && canShip(order);
     const markPacked = createActionButton('Mark Orders Packed', 'btn btn-sm');
     const markShipped = createActionButton('Mark Orders Shipped', 'btn btn-sm');
     const panel = get('packing-dialog');
@@ -922,23 +924,26 @@
     }
 
     function render() {
-      markPacked.disabled = busy || !orders.some((order) => eligible(order, false));
-      markShipped.disabled = busy || !orders.some((order) => eligible(order, true));
+      markPacked.disabled = busy || !orders.some(canPack);
+      markShipped.disabled = busy || !orders.some(canShip);
       for (const order of orders) {
         const active = paid(order);
         const isPacked = active && packed(order);
         labelOrderAction(order.pack, isPacked ? 'Unpack' : 'Pack', isPacked ? 'unpack' : 'pack');
         order.pack.hidden = order.ship.hidden = !active;
         order.pack.disabled = busy || !active;
-        order.ship.disabled = busy || !eligible(order, true);
+        order.ship.disabled = busy || !canShipIndividually(order);
         order.packedBadge.classList.toggle('hidden', !isPacked);
         order.state.classList.toggle('hidden', isPacked);
       }
     }
 
-    function prompt(title, description, choices) {
+    function prompt(title, description, choices, warning = '') {
       get('packing-title').textContent = title;
       get('packing-description').textContent = description;
+      const warningBox = get('packing-warning');
+      warningBox.textContent = warning;
+      warningBox.hidden = !warning;
       get('packing-choices').replaceChildren(...choices.map(({ label, action }, index) => {
         const button = createActionButton(label, index === choices.length - 1 ? 'primary' : '');
         button.addEventListener('click', () => {
@@ -972,9 +977,10 @@
     }
 
     function candidates(rows, group, shipping, noIssues) {
+      const canApply = shipping ? canShip : canPack;
       return rows.filter((order) => {
         const current = group.get(order.id);
-        return current?.paid && eligible(order, shipping) && (!noIssues || !current.issues.length);
+        return current?.paid && canApply(order) && (!noIssues || !current.issues.length);
       });
     }
 
@@ -997,7 +1003,7 @@
 
     async function apply(rows, shipping) {
       if (!rows.length) {
-        exportStatus(shipping ? 'No matching packed orders are ready to ship.' : 'No matching paid orders to pack.');
+        exportStatus(shipping ? 'No matching orders are ready to ship.' : 'No matching paid orders to pack.');
         return;
       }
       if (!shipping) {
@@ -1033,17 +1039,19 @@
 
       const title = shipping ? 'Mark Orders Shipped' : 'Mark Orders Packed';
       const all = async (noIssues) => apply(candidates(matched, await readGroupOrders(id), shipping, noIssues), shipping);
-      const warning = 'This updates Cardmarket and cannot be undone.';
+      const warning = shipping
+        ? 'This will force a shipment status update on Cardmarket for the selected orders, including unpacked orders. This action cannot be undone.'
+        : '';
       const clean = matched.filter((order) => !current.get(order.id).issues.length).length;
       if (hasIssues) {
-        prompt(title, `Apply to which orders? ${matched.length} eligible, ${clean} without picking issues.${shipping ? ` ${warning}` : ''}`, [
+        prompt(title, `Apply to which orders? ${matched.length} eligible, ${clean} without picking issues.`, [
           { label: 'All Orders', action: () => all(false) },
           { label: 'No-issue Orders', action: () => all(true) },
-        ]);
+        ], warning);
       } else {
-        prompt(title, `Confirm shipment for ${matched.length} packed order${matched.length === 1 ? '' : 's'}. ${warning}`, [
+        prompt(title, `Confirm shipment for ${matched.length} eligible order${matched.length === 1 ? '' : 's'}.`, [
           { label: title, action: () => all(true) },
-        ]);
+        ], warning);
       }
     }
 
@@ -1074,9 +1082,9 @@
       });
       ship.addEventListener('click', (event) => {
         event.preventDefault();
-        if (busy || !eligible(order, true)) return;
+        if (busy || !canShipIndividually(order)) return;
         prompt(`Ship order #${order.id}`, 'This updates Cardmarket and cannot be undone.', [
-          { label: 'Ship', action: () => eligible(order, true) ? apply([order], true) : undefined },
+          { label: 'Ship', action: () => canShipIndividually(order) ? apply([order], true) : undefined },
         ]);
       });
     }
