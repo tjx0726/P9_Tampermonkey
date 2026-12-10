@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.7
+
+- Add persistent Settings switches for each independent feature, including separate packing and shipping controls.
+
 ### P9 Manabase — 1.1.6
 
 - Add **Unpacked** and **Packed** tabs to **Orders** using the browser's packed status for paid orders.

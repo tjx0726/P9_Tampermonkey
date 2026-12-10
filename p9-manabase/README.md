@@ -9,7 +9,13 @@ A Tampermonkey userscript for Pickstream, packing and shipping orders, importing
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and click **P9 Manabase**, which starts at the bottom right. Drag the button to move it. The browser remembers its position across pages and tabs.
 
-Current version **1.1.6**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.7**. The launcher and dialogs follow Manabase's light and dark themes.
+
+## Settings
+
+Open **P9 Manabase → Settings** to turn individual features on or off. The switches cover tracking import, CSV export, Pickstream box codes and quantity dots, Pack and Unpack controls, Ship controls, order selection, issue badges, Orders packing filters, and launcher dragging.
+
+Features are enabled by default. Each choice is saved separately and applies across tabs in the same browser. Turning off launcher dragging returns the button to the bottom right, and turning it back on restores the saved position.
 
 ## Pickstream box codes
 

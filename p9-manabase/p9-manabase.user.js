@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.6
+// @version      1.1.7
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,11 +18,21 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.6';
+  const VERSION = '1.1.7';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
-  const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
-  const BOX_CODES_KEY = 'p9.manabase.showPickstreamBoxCodes';
+  const FEATURE_SETTINGS = [
+    { id: 'show-tracking', key: 'p9.manabase.showTrackingImport', label: 'Show Royal Mail tracking import' },
+    { id: 'show-export', key: 'p9.manabase.showPickGroupExport', label: 'Show Export CSV button on Pick Groups' },
+    { id: 'show-box-codes', key: 'p9.manabase.showPickstreamBoxCodes', label: 'Show box codes in Pickstream' },
+    { id: 'show-pick-quantity', key: 'p9.manabase.showPickQuantity', label: 'Show quantity dots on Pick buttons' },
+    { id: 'show-packing-actions', key: 'p9.manabase.showPackingActions', label: 'Show Pack and Unpack controls' },
+    { id: 'show-shipping-actions', key: 'p9.manabase.showShippingActions', label: 'Show Ship controls' },
+    { id: 'show-order-selection', key: 'p9.manabase.showOrderSelection', label: 'Show order selection checkboxes' },
+    { id: 'show-packing-issues', key: 'p9.manabase.showPackingIssues', label: 'Show order issue badges' },
+    { id: 'show-packing-filters', key: 'p9.manabase.showPackingFilters', label: 'Show Packed and Unpacked filters on Orders' },
+    { id: 'draggable-launcher', key: 'p9.manabase.draggableLauncher', label: 'Allow dragging the P9 Manabase button' },
+  ];
   const LAUNCHER_POSITION_KEY = 'p9.manabase.launcherPosition';
   const PACKED_KEY_PREFIX = 'p9.manabase.packedOrder.';
   const PACKING_FILTER_PARAM = 'p9_packing';
@@ -393,10 +403,14 @@
     return results;
   }
 
-  function labelPickButton(item) {
+  function labelPickButton(item, originalButtons) {
     const button = item.querySelector('button[data-pick].btn-success:not(.is-picked)');
     const count = Number(/^(\d+)x$/i.exec(text(item.querySelector('.ps-item-count')))?.[1]);
-    if (!button || !Number.isSafeInteger(count) || count < 1 || button.dataset.p9PickQuantity === String(count)) return;
+    if (!button || !Number.isSafeInteger(count) || count < 1) return;
+    const previous = originalButtons.get(button);
+    const decorated = previous?.dots.parentNode === button;
+    if (decorated && button.dataset.p9PickQuantity === String(count)) return;
+    const original = decorated ? previous : { nodes: [...button.childNodes], label: button.getAttribute('aria-label') };
     const dots = document.createElement('span');
     dots.className = 'p9-pick-dots';
     dots.setAttribute('aria-hidden', 'true');
@@ -404,6 +418,8 @@
     button.replaceChildren('✓ Pick ', dots);
     button.setAttribute('aria-label', `Pick ${count} card${count === 1 ? '' : 's'}`);
     button.dataset.p9PickQuantity = String(count);
+    original.dots = dots;
+    originalButtons.set(button, original);
   }
 
   function installPickstream(pickstream) {
@@ -424,10 +440,12 @@
       #pickstream .p9-pick-dots { overflow-wrap: anywhere; white-space: normal; letter-spacing: 0.08em; }`;
     document.head.append(style);
 
-    let showBoxes = false;
+    const originalButtons = new WeakMap();
     const render = () => {
+      const showBoxes = featureEnabled('show-box-codes');
+      const showQuantity = featureEnabled('show-pick-quantity');
       for (const item of pickstream.querySelectorAll('.ps-item[data-article-id]')) {
-        labelPickButton(item);
+        if (showQuantity) labelPickButton(item, originalButtons);
         if (!showBoxes) continue;
         const badges = item.querySelector('.ps-item-badges');
         if (!badges) continue;
@@ -456,20 +474,32 @@
       render();
       observer.takeRecords();
     });
-    observer.observe(pickstream, { childList: true, subtree: true, characterData: true });
-    render();
-    observer.takeRecords();
-    return (enabled) => {
-      showBoxes = enabled;
-      if (!enabled) pickstream.querySelectorAll('.ps-item-badges > [data-p9-box-code]').forEach((badge) => badge.remove());
-      render();
-      observer.takeRecords();
+    return () => {
+      observer.disconnect();
+      if (!featureEnabled('show-box-codes')) {
+        pickstream.querySelectorAll('.ps-item-badges > [data-p9-box-code]').forEach((badge) => badge.remove());
+      }
+      if (!featureEnabled('show-pick-quantity')) {
+        for (const button of pickstream.querySelectorAll('[data-p9-pick-quantity]')) {
+          const original = originalButtons.get(button);
+          if (original?.dots.parentNode === button) {
+            button.replaceChildren(...original.nodes);
+            if (original.label === null) button.removeAttribute('aria-label');
+            else button.setAttribute('aria-label', original.label);
+          }
+          delete button.dataset.p9PickQuantity;
+          originalButtons.delete(button);
+        }
+      }
+      if (featureEnabled('show-box-codes') || featureEnabled('show-pick-quantity')) {
+        render();
+        observer.observe(pickstream, { childList: true, subtree: true, characterData: true });
+      }
     };
   }
 
   if (location.origin !== ORIGIN || document.getElementById('p9-manabase')) return;
   const pickstream = document.querySelector('main #pickstream');
-  const showPickstreamBoxCodes = pickstream && installPickstream(pickstream);
   const host = document.createElement('div');
   host.id = 'p9-manabase';
   host.lang = 'en';
@@ -526,6 +556,8 @@
         font-weight: 600;
         width: max-content;
         max-width: 100%;
+      }
+      #launch[data-draggable] {
         cursor: grab;
         touch-action: none;
         user-select: none;
@@ -578,11 +610,11 @@
       #back{border:0;padding:0;margin:0 0 10px;background:transparent;font-size:13px}
       #back:hover:not(:disabled){text-decoration:underline}
       .menu{display:grid;gap:10px;margin:18px 0 4px}.menu button{padding:14px 16px;text-align:left;font-weight:600}
-      .setting{padding:14px 0 4px}
+      .setting{padding:9px 0}
       .icon-credit{color:inherit}
       @media(max-width:550px){dialog{padding:15px}#launch,#export-status{right:14px}#launch{bottom:14px}}
     </style>
-    <button id="launch" type="button" title="Click to open the menu. Drag to move.">P9 Manabase</button>
+    <button id="launch" type="button">P9 Manabase</button>
     <p id="export-status" class="notice" role="status" hidden></p>
     <dialog aria-labelledby="title" data-view="menu">
       <div class="row head">
@@ -618,8 +650,7 @@
         </div>
       </section>
       <section id="settings-view" hidden>
-        <label class="setting"><input id="show-export" type="checkbox">Show Export CSV button on Pick Groups</label>
-        <label class="setting"><input id="show-box-codes" type="checkbox">Show box codes in Pickstream</label>
+        ${FEATURE_SETTINGS.map(({ id, label }) => `<label class="setting"><input id="${id}" type="checkbox">${label}</label>`).join('')}
         <small><a class="icon-credit" href="https://icons8.com/" target="_blank" rel="noopener noreferrer">Packing and shipping icons by Icons8</a></small>
       </section>
     </dialog>
@@ -632,6 +663,11 @@
   document.body.append(host);
 
   const get = (id) => ui.getElementById(id);
+  const useGmStorage = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+  const featureEnabled = (id) => get(id).checked;
+  for (const { id, key } of FEATURE_SETTINGS) {
+    get(id).checked = useGmStorage ? GM_getValue(key, true) !== false : localStorage.getItem(key) !== 'false';
+  }
   const dialog = ui.querySelector('dialog');
   const views = { menu: 'P9 Manabase', tracking: 'Add Tracking Number', settings: 'Settings' };
   let pdfReader;
@@ -643,12 +679,23 @@
   let exportNoticeTimeout;
   let exportButton;
 
+  function focusView(view) {
+    const menuItem = featureEnabled('show-tracking') ? 'menu-tracking' : 'menu-settings';
+    get({ menu: menuItem, tracking: 'file', settings: FEATURE_SETTINGS[0].id }[view]).focus();
+  }
+
   function showView(view) {
     for (const name of Object.keys(views)) get(`${name}-view`).hidden = name !== view;
     dialog.dataset.view = view;
     get('title').textContent = views[view];
     get('back').hidden = view === 'menu';
-    if (dialog.open) get({ menu: 'menu-tracking', tracking: 'file', settings: 'show-export' }[view]).focus();
+    if (dialog.open) focusView(view);
+  }
+
+  function syncTrackingMenu() {
+    const visible = featureEnabled('show-tracking');
+    get('menu-tracking').hidden = !visible;
+    if (!visible && dialog.dataset.view === 'tracking' && !applying) showView('menu');
   }
 
   function trackingStatus(message, failed = false) {
@@ -671,7 +718,7 @@
 
   function updateApply() {
     const count = rows.filter((row) => ready(row) && row.selected !== false).length;
-    get('apply').disabled = busy || count === 0;
+    get('apply').disabled = !featureEnabled('show-tracking') || busy || count === 0;
     get('apply').textContent = `Add tracking to ${count} selected order${count === 1 ? '' : 's'}`;
   }
 
@@ -719,7 +766,7 @@
   }
 
   async function loadFile(file) {
-    if (!file || busy) return;
+    if (!featureEnabled('show-tracking') || !file || busy) return;
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
       trackingStatus('Choose a PDF file.', true);
       return;
@@ -807,7 +854,7 @@
   }
 
   async function applySelected() {
-    if (busy) return;
+    if (!featureEnabled('show-tracking') || busy) return;
     const selected = rows.filter((row) => ready(row) && row.selected !== false);
     if (!selected.length) return;
     busy = applying = true;
@@ -827,6 +874,7 @@
     } finally {
       busy = applying = false;
       renderRows();
+      syncTrackingMenu();
     }
   }
 
@@ -855,7 +903,7 @@
   }
 
   async function exportGroup() {
-    if (exporting) return;
+    if (!featureEnabled('show-export') || exporting) return;
     const button = exportButton;
     exporting = button.disabled = true;
     button.textContent = 'Exporting…';
@@ -973,7 +1021,7 @@
     const active = paidStatuses.length > 0 && paidStatuses.every((status) => status === 'paid')
       && (requested === 'packed' || requested === 'unpacked');
     const filters = [['unpacked', 'Unpacked'], ['packed', 'Packed']];
-    paidLink.after(...filters.map(([value, label]) => {
+    const links = filters.map(([value, label]) => {
       const link = document.createElement('a');
       const url = new URL(paidUrl);
       url.searchParams.set(PACKING_FILTER_PARAM, value);
@@ -984,26 +1032,32 @@
       link.className = `btn btn-sm ${selected ? 'btn-primary' : 'btn-outline'}`;
       if (selected) link.setAttribute('aria-current', 'page');
       return link;
-    }));
-    if (!active) return;
+    });
+    paidLink.after(...links);
+    const removeLinks = () => links.forEach((link) => link.remove());
+    if (!active) return removeLinks;
 
+    const nativePaidClass = paidLink.className;
+    const nativePaidCurrent = paidLink.getAttribute('aria-current');
     paidLink.classList.remove('btn-primary');
     paidLink.classList.add('btn-outline');
     paidLink.removeAttribute('aria-current');
     const form = main.querySelector('form[method="get"]');
-    if (form) {
-      const field = document.createElement('input');
-      field.type = 'hidden';
-      field.name = PACKING_FILTER_PARAM;
-      field.value = requested;
-      form.append(field);
-    }
+    const field = document.createElement('input');
+    field.type = 'hidden';
+    field.name = PACKING_FILTER_PARAM;
+    field.value = requested;
+    form?.append(field);
 
     const tableContainer = table.parentElement;
     const count = tableContainer.previousElementSibling?.querySelector('p');
-    const footer = tableContainer.nextElementSibling ?? document.createElement('div');
+    const nativeCount = count?.textContent;
+    const nativeRows = [...body.childNodes];
+    const nativeFooter = tableContainer.nextElementSibling;
+    nativeFooter?.remove();
+    const footer = document.createElement('div');
     footer.className = 'flex flex-col gap-3 border-t border-base-300 px-4 py-4 sm:flex-row sm:items-center sm:justify-between';
-    if (!footer.parentElement) tableContainer.after(footer);
+    tableContainer.after(footer);
     const summary = document.createElement('p');
     summary.className = 'text-sm text-base-content/70';
     summary.setAttribute('role', 'status');
@@ -1100,13 +1154,31 @@
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => { if (!document.hidden) void refreshOrders(); }, 150);
     }
+    const listeners = new AbortController();
     window.addEventListener('storage', ({ key }) => {
       if (key === null || key.startsWith(PACKED_KEY_PREFIX)) scheduleRefresh();
-    });
+    }, { signal: listeners.signal });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) scheduleRefresh();
-    });
+    }, { signal: listeners.signal });
     void refreshOrders();
+    return () => {
+      listeners.abort();
+      clearTimeout(refreshTimer);
+      request?.abort();
+      request = null;
+      list.removeAttribute('aria-busy');
+      removeLinks();
+      field.remove();
+      paidLink.className = nativePaidClass;
+      if (nativePaidCurrent === null) paidLink.removeAttribute('aria-current');
+      else paidLink.setAttribute('aria-current', nativePaidCurrent);
+      body.replaceChildren(...nativeRows);
+      if (count) count.textContent = nativeCount;
+      footer.remove();
+      if (nativeFooter) tableContainer.after(nativeFooter);
+      if (location.href !== currentUrl.href) history.replaceState(history.state, '', currentUrl);
+    };
   }
 
   function labelOrderAction(button, label, icon) {
@@ -1148,16 +1220,16 @@
     const main = openPickstream.closest('main');
     const counter = main.querySelector('[data-shipped-count]');
     const bulkButtons = [
-      { title: 'Pack Orders', canApply: canPack, apply: (rows) => applyPacking(rows, true) },
-      { title: 'Unpack Orders', canApply: canUnpack, apply: (rows) => applyPacking(rows, false) },
+      { title: 'Pack Orders', setting: 'show-packing-actions', canApply: canPack, apply: (rows) => applyPacking(rows, true) },
+      { title: 'Unpack Orders', setting: 'show-packing-actions', canApply: canUnpack, apply: (rows) => applyPacking(rows, false) },
       {
-        title: 'Ship Orders', canApply: canShip, apply: applyShipment,
+        title: 'Ship Orders', setting: 'show-shipping-actions', canApply: canShip, apply: applyShipment,
         warning: 'Confirming will force the affected orders to be marked as shipped on Cardmarket, even if they are unpacked. This action cannot be undone.',
       },
     ].map((action) => {
       const button = createActionButton(action.title, 'btn btn-sm');
       button.addEventListener('click', () => { void run(() => chooseOrders(action)); });
-      return { button, canApply: action.canApply };
+      return { button, setting: action.setting, canApply: action.canApply };
     });
     openPickstream.before(...bulkButtons.map(({ button }) => button));
 
@@ -1168,16 +1240,28 @@
     }
 
     function render() {
-      for (const { button, canApply } of bulkButtons) button.disabled = busy || !orders.some(canApply);
+      const showPacking = featureEnabled('show-packing-actions');
+      const showShipping = featureEnabled('show-shipping-actions');
+      const showSelection = featureEnabled('show-order-selection') && (showPacking || showShipping);
+      const showIssues = featureEnabled('show-packing-issues');
+      for (const { button, setting, canApply } of bulkButtons) {
+        button.hidden = !featureEnabled(setting);
+        button.disabled = button.hidden || busy || !orders.some(canApply);
+      }
       for (const order of orders) {
         const active = paid(order);
-        const isPacked = active && packed(order);
-        order.checkbox.disabled = busy || !active;
-        if (!active) order.checkbox.checked = false;
-        labelOrderAction(order.pack, isPacked ? 'Unpack' : 'Pack', isPacked ? 'unpack' : 'pack');
-        order.pack.hidden = order.ship.hidden = !active;
-        order.pack.disabled = busy || !active;
-        order.ship.disabled = busy || !canShipIndividually(order);
+        const isPacked = active && (showPacking || showShipping) && packed(order);
+        order.checkbox.hidden = !showSelection;
+        order.checkbox.disabled = !showSelection || busy || !active;
+        if (!showSelection || !active) order.checkbox.checked = false;
+        order.issueBadge.hidden = !showIssues;
+        order.statusSlot.toggleAttribute('data-p9-order-status', showIssues);
+        order.pack.hidden = !showPacking || !active;
+        order.ship.hidden = !showShipping || !active;
+        if (!order.pack.hidden) labelOrderAction(order.pack, isPacked ? 'Unpack' : 'Pack', isPacked ? 'unpack' : 'pack');
+        if (!order.ship.hidden) labelOrderAction(order.ship, 'Ship', 'ship');
+        order.pack.disabled = order.pack.hidden || busy;
+        order.ship.disabled = order.ship.hidden || busy || !canShipIndividually(order);
         order.packedBadge.classList.toggle('hidden', !isPacked);
         order.state.classList.toggle('hidden', isPacked);
       }
@@ -1236,7 +1320,7 @@
         group = await readGroupOrders(id);
         return group;
       } finally {
-        if (request === issueRead) {
+        if (request === issueRead && featureEnabled('show-packing-issues')) {
           for (const { id: orderId, issueBadge } of orders) {
             const count = group?.get(orderId)?.issues.length;
             const hasIssues = count > 0;
@@ -1300,15 +1384,17 @@
       exportStatus(`${sent} shipment${sent === 1 ? '' : 's'} confirmed on Cardmarket. ${skipped.join(' ')}`.trim(), skipped.length > 0);
     }
 
-    async function chooseOrders({ title, canApply, apply, warning }) {
+    async function chooseOrders({ title, setting, canApply, apply, warning }) {
+      if (!featureEnabled(setting)) return;
       const current = await readPackingOrders();
+      if (!featureEnabled(setting)) return;
       const matched = candidates(orders, current, canApply);
       if (!matched.length) return apply(matched);
       const hasIssues = [...current.values()].some((order) => order.issues.length);
-      const hasSelection = orders.some((order) => order.checkbox.checked);
+      const hasSelection = featureEnabled('show-order-selection') && orders.some((order) => order.checkbox.checked);
       const applyTo = async (rows, noIssues = false) => {
         const latest = await readPackingOrders();
-        return apply(candidates(rows, latest, canApply, noIssues));
+        if (featureEnabled(setting)) return apply(candidates(rows, latest, canApply, noIssues));
       };
       if (!hasIssues && !hasSelection) {
         if (!warning) return apply(matched);
@@ -1349,7 +1435,6 @@
 
       const pack = createActionButton('', 'btn btn-xs');
       const ship = createActionButton('', 'btn btn-xs');
-      labelOrderAction(ship, 'Ship', 'ship');
       const controls = document.createElement('span');
       controls.className = 'ml-auto inline-flex flex-wrap items-center justify-end gap-2';
       const badges = document.createElement('span');
@@ -1364,24 +1449,28 @@
       packedBadge.title = 'Saved in this browser';
       const statusSlot = document.createElement('span');
       statusSlot.className = 'inline-flex shrink-0 justify-end';
-      statusSlot.dataset.p9OrderStatus = '';
       badges.append(issueBadge, statusSlot);
       controls.append(pack, ship, badges);
       state.before(controls);
       statusSlot.append(packedBadge, state);
-      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge, issueBadge };
+      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge, issueBadge, statusSlot };
       orders.push(order);
       pack.addEventListener('click', (event) => {
         event.preventDefault();
         void run(() => {
-          if (paid(order)) setPacked(order, !packed(order));
+          if (featureEnabled('show-packing-actions') && paid(order)) setPacked(order, !packed(order));
         });
       });
       ship.addEventListener('click', (event) => {
         event.preventDefault();
-        if (busy || !canShipIndividually(order)) return;
+        if (!featureEnabled('show-shipping-actions') || busy || !canShipIndividually(order)) return;
         prompt(`Ship order #${order.id}`, 'This updates Cardmarket and cannot be undone.', [
-          { label: 'Ship', action: () => canShipIndividually(order) ? applyShipment([order]) : undefined },
+          {
+            label: 'Ship',
+            action: () => {
+              if (featureEnabled('show-shipping-actions') && canShipIndividually(order)) return applyShipment([order]);
+            },
+          },
         ]);
       });
     }
@@ -1391,36 +1480,46 @@
       if (event.key?.startsWith(PACKED_KEY_PREFIX)) render();
     });
     render();
-    if (orders.length) {
-      const refreshIssueBadges = () => { void readPackingOrders().catch(() => {}); };
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refreshIssueBadges();
-      });
-      refreshIssueBadges();
-    }
+    const refreshIssueBadges = () => {
+      if (orders.length && featureEnabled('show-packing-issues')) void readPackingOrders().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshIssueBadges();
+    });
+    refreshIssueBadges();
+    return (setting) => {
+      if (setting === 'show-packing-issues') refreshIssueBadges();
+      else if (panel.open) panel.close();
+      render();
+    };
   }
 
-  function bindVisibilitySetting(id, key, apply) {
-    const input = get(id);
-    const useGmStorage = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
-    const update = (enabled) => {
+  function bindFeatureSettings(effects) {
+    function update(id, enabled) {
+      const input = get(id);
+      if (input.checked === enabled) return;
       input.checked = enabled;
-      apply(enabled);
-    };
-    update(useGmStorage ? GM_getValue(key, true) !== false : localStorage.getItem(key) !== 'false');
-    input.addEventListener('change', () => {
-      const enabled = input.checked;
-      if (useGmStorage) GM_setValue(key, enabled);
-      else localStorage.setItem(key, String(enabled));
-      apply(enabled);
-    });
-    if (useGmStorage && typeof GM_addValueChangeListener === 'function') {
-      GM_addValueChangeListener(key, (_key, _old, value, remote) => {
-        if (remote) update(value !== false);
+      effects[id]?.(id);
+    }
+
+    for (const { id, key } of FEATURE_SETTINGS) {
+      const input = get(id);
+      input.addEventListener('change', () => {
+        if (useGmStorage) GM_setValue(key, input.checked);
+        else localStorage.setItem(key, String(input.checked));
+        effects[id]?.(id);
       });
-    } else {
-      window.addEventListener('storage', (event) => {
-        if (event.key === key) update(event.newValue !== 'false');
+      if (useGmStorage && typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(key, (_key, _old, value, remote) => {
+          if (remote) update(id, value !== false);
+        });
+      }
+    }
+    if (!useGmStorage) {
+      window.addEventListener('storage', ({ key, newValue }) => {
+        for (const setting of FEATURE_SETTINGS) {
+          if (key === null || key === setting.key) update(setting.id, newValue !== 'false');
+        }
       });
     }
   }
@@ -1457,15 +1556,16 @@
     }
 
     function restorePosition() {
-      if (savedPosition) place(savedPosition);
+      if (savedPosition && featureEnabled('draggable-launcher')) place(savedPosition);
       else launcher.style.removeProperty('inset');
     }
 
     launcher.addEventListener('pointerdown', (event) => {
       if (!event.isPrimary || event.button !== 0 || drag) return;
+      suppressPointerClick = false;
+      if (!featureEnabled('draggable-launcher')) return;
       const { left, top } = launcher.getBoundingClientRect();
       drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, left, top, position: null };
-      suppressPointerClick = false;
       launcher.setPointerCapture(event.pointerId);
     });
     function moveDrag(event) {
@@ -1510,7 +1610,21 @@
       openMenu();
     });
 
-    restorePosition();
+    function syncDragging() {
+      const enabled = featureEnabled('draggable-launcher');
+      launcher.toggleAttribute('data-draggable', enabled);
+      launcher.title = enabled ? 'Click to open the menu. Drag to move.' : 'Click to open the menu.';
+      if (!enabled && drag) {
+        const { id, position } = drag;
+        drag = null;
+        suppressPointerClick = Boolean(position);
+        delete launcher.dataset.dragging;
+        if (launcher.hasPointerCapture(id)) launcher.releasePointerCapture(id);
+      }
+      restorePosition();
+    }
+
+    syncDragging();
     const resize = () => {
       if (drag?.position) drag.position = place(drag.position);
       else restorePosition();
@@ -1523,14 +1637,17 @@
       savedPosition = readPosition();
       if (!drag) restorePosition();
     });
+    return syncDragging;
   }
 
-  bindLauncher(get('launch'), () => {
+  const syncLauncher = bindLauncher(get('launch'), () => {
     showView('menu');
     dialog.showModal();
-    get('menu-tracking').focus();
+    focusView('menu');
   });
-  get('menu-tracking').addEventListener('click', () => showView('tracking'));
+  get('menu-tracking').addEventListener('click', () => {
+    if (featureEnabled('show-tracking')) showView('tracking');
+  });
   get('menu-settings').addEventListener('click', () => showView('settings'));
   get('back').addEventListener('click', () => showView('menu'));
   get('close').addEventListener('click', () => dialog.close());
@@ -1542,7 +1659,7 @@
   });
   get('overwrite').addEventListener('change', renderRows);
   get('recheck').addEventListener('click', async () => {
-    if (busy) return;
+    if (!featureEnabled('show-tracking') || busy) return;
     busy = true;
     renderRows();
     try {
@@ -1557,10 +1674,36 @@
     stop = true;
     get('stop').disabled = true;
   });
+
+  let removeOrderFilters;
+  function syncOrderFilters() {
+    if (!/^\/orders\/?$/.test(location.pathname)) return;
+    if (featureEnabled('show-packing-filters')) {
+      removeOrderFilters ??= installOrderPackingFilters();
+    } else if (removeOrderFilters) {
+      removeOrderFilters();
+      removeOrderFilters = undefined;
+    }
+  }
+
   const packingId = packingGroupId(location.pathname);
-  if (packingId) installPacking(packingId);
-  if (/^\/orders\/?$/.test(location.pathname)) installOrderPackingFilters();
-  bindVisibilitySetting('show-export', EXPORT_KEY, syncExportButton);
-  bindVisibilitySetting('show-box-codes', BOX_CODES_KEY, (enabled) => showPickstreamBoxCodes?.(enabled));
+  const syncPacking = packingId ? installPacking(packingId) : undefined;
+  const syncPickstream = pickstream ? installPickstream(pickstream) : undefined;
+  syncTrackingMenu();
+  syncExportButton();
+  syncPickstream?.();
+  syncOrderFilters();
+  bindFeatureSettings({
+    'show-tracking': syncTrackingMenu,
+    'show-export': syncExportButton,
+    'show-box-codes': syncPickstream,
+    'show-pick-quantity': syncPickstream,
+    'show-packing-actions': syncPacking,
+    'show-shipping-actions': syncPacking,
+    'show-order-selection': syncPacking,
+    'show-packing-issues': syncPacking,
+    'show-packing-filters': syncOrderFilters,
+    'draggable-launcher': syncLauncher,
+  });
   window.addEventListener('pageshow', syncExportButton);
 })();
