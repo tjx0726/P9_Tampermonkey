@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.2
+// @version      1.1.3
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.2';
+  const VERSION = '1.1.3';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -900,9 +900,18 @@
   function installPacking(id) {
     const openPickstream = pickstreamLink(document, id);
     if (!openPickstream) return;
-    const iconStyle = document.createElement('style');
-    iconStyle.textContent = '[data-theme="dark"] [data-p9-ship-icon] { filter: invert(1); }';
-    document.head.append(iconStyle);
+    const packingStyle = document.createElement('style');
+    packingStyle.textContent = `
+      [data-theme="dark"] [data-p9-ship-icon] { filter: invert(1); }
+      [data-p9-issue-count] {
+        box-sizing: border-box;
+        inline-size: 5.5rem;
+        justify-content: center;
+        white-space: nowrap;
+      }
+      [data-p9-order-status] { inline-size: 4.25rem; }
+    `;
+    document.head.append(packingStyle);
     const orders = [];
     const packedKey = (order) => PACKED_KEY_PREFIX + order.id;
     const packed = (order) => localStorage.getItem(packedKey(order)) === 'true';
@@ -913,6 +922,7 @@
     const canShipIndividually = (order) => packed(order) && canShip(order);
     const panel = get('packing-dialog');
     let busy = false;
+    let issueRead = 0;
     const main = openPickstream.closest('main');
     const counter = main.querySelector('[data-shipped-count]');
     const bulkButtons = [
@@ -996,6 +1006,27 @@
       });
     }
 
+    async function readPackingOrders() {
+      const request = ++issueRead;
+      let group;
+      try {
+        group = await readGroupOrders(id);
+        return group;
+      } finally {
+        if (request === issueRead) {
+          for (const { id: orderId, issueBadge } of orders) {
+            const count = group?.get(orderId)?.issues.length;
+            const hasIssues = count > 0;
+            issueBadge.classList.toggle('badge-error', hasIssues);
+            issueBadge.classList.toggle('badge-neutral', !hasIssues);
+            issueBadge.textContent = count === undefined ? 'Unknown' : 'No Issue';
+            if (hasIssues) issueBadge.textContent = `Issue: ${count}`;
+            issueBadge.title = count === undefined ? 'Picking issues could not be verified.' : '';
+          }
+        }
+      }
+    }
+
     function updateShipped(order, state) {
       const arrived = state === 'arrived' || state === 'received';
       setPacked(order, false);
@@ -1047,13 +1078,13 @@
     }
 
     async function chooseOrders({ title, canApply, apply, warning }) {
-      const current = await readGroupOrders(id);
+      const current = await readPackingOrders();
       const matched = candidates(orders, current, canApply);
       if (!matched.length) return apply(matched);
       const hasIssues = [...current.values()].some((order) => order.issues.length);
       const hasSelection = orders.some((order) => order.checkbox.checked);
       const applyTo = async (rows, noIssues = false) => {
-        const latest = await readGroupOrders(id);
+        const latest = await readPackingOrders();
         return apply(candidates(rows, latest, canApply, noIssues));
       };
       if (!hasIssues && !hasSelection) {
@@ -1097,14 +1128,25 @@
       const ship = createActionButton('', 'btn btn-xs');
       labelOrderAction(ship, 'Ship', 'ship');
       const controls = document.createElement('span');
-      controls.className = 'inline-flex flex-wrap items-center gap-2';
+      controls.className = 'ml-auto inline-flex flex-wrap items-center justify-end gap-2';
+      const badges = document.createElement('span');
+      badges.className = 'inline-flex shrink-0 items-center gap-3';
+      const issueBadge = document.createElement('span');
+      issueBadge.className = 'badge badge-sm badge-soft badge-neutral shrink-0';
+      issueBadge.dataset.p9IssueCount = '';
+      issueBadge.textContent = 'Checking…';
       const packedBadge = document.createElement('span');
       packedBadge.className = 'badge badge-sm badge-soft badge-warning hidden';
       packedBadge.textContent = 'Packed';
       packedBadge.title = 'Saved in this browser';
-      controls.append(pack, ship);
-      state.before(controls, packedBadge);
-      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge };
+      const statusSlot = document.createElement('span');
+      statusSlot.className = 'inline-flex shrink-0 justify-end';
+      statusSlot.dataset.p9OrderStatus = '';
+      badges.append(issueBadge, statusSlot);
+      controls.append(pack, ship, badges);
+      state.before(controls);
+      statusSlot.append(packedBadge, state);
+      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge, issueBadge };
       orders.push(order);
       pack.addEventListener('click', (event) => {
         event.preventDefault();
@@ -1126,6 +1168,13 @@
       if (event.key?.startsWith(PACKED_KEY_PREFIX)) render();
     });
     render();
+    if (orders.length) {
+      const refreshIssueBadges = () => { void readPackingOrders().catch(() => {}); };
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshIssueBadges();
+      });
+      refreshIssueBadges();
+    }
   }
 
   function bindVisibilitySetting(id, key, apply) {

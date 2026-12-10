@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.3
+
+- Show an aligned, fixed-width picking issue badge beside each order's shipping controls.
+
 ### P9 Manabase — 1.1.2
 
 - Add order checkboxes and a **Selected** scope for **Pack Orders**, **Unpack Orders**, and **Ship Orders** on the packing page.
