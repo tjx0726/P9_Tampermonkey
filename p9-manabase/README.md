@@ -9,11 +9,11 @@ A Tampermonkey userscript for Pickstream, packing and shipping orders, importing
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
 2. Refresh [Manabase](https://manabase.co.uk/) and click **P9 Manabase**, which starts at the bottom right. Drag the button to move it. The browser remembers its position across pages and tabs.
 
-Current version **1.1.7**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.8**. The launcher and dialogs follow Manabase's light and dark themes.
 
 ## Settings
 
-Open **P9 Manabase → Settings** to turn individual features on or off. The switches cover tracking import, CSV export, Pickstream box codes and quantity dots, Pack and Unpack controls, Ship controls, order selection, issue badges, Orders packing filters, and launcher dragging.
+Open **P9 Manabase → Settings** to turn individual features on or off. The switches cover tracking import, CSV export, Pickstream box codes and quantity dots, Pack and Unpack controls, Ship controls, order selection, issue badges, Orders packing filters, the Collection button, and launcher dragging.
 
 Features are enabled by default. Each choice is saved separately and applies across tabs in the same browser. Turning off launcher dragging returns the button to the bottom right, and turning it back on restores the saved position.
 
@@ -52,7 +52,9 @@ The CSV includes every order in the group. The `issues` column contains Manabase
 - Use **Pack** or **Unpack** next to an individual order's status. Packed status is saved in the browser profile and shared across its tabs.
 - On **Orders**, **Unpacked** shows paid, unpacked orders and **Packed** shows paid, packed orders. Both tabs use the status saved in the current browser and apply the existing order search filters before paginating the results.
 - **Ship** becomes available for packed orders with a native shipping action. Confirming shipment uses Manabase to update Cardmarket, then verifies the order status. Shipping is irreversible.
-- The fixed-width badge beside **Ship** shows the number of picking issues in red as **Issue: N**, or **No Issue** in grey when the order has none.
+- The fixed-width badge beside **Ship** shows the number of picking issues in red as **Issue: N**, or **No Issue** in grey when the order has none. When the issue count is visible, it replaces the duplicate **Picking notes** badge in the order summary. Expand the order to read its notes.
+
+On an order detail page, **Collection** appears to the right of **Mark as shipped**. The button is disabled while an internal Manabase order-note action is unavailable.
 
 [Packing, unpacking, and shipping icons by Icons8](https://icons8.com/).
 

@@ -4,6 +4,11 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.8
+
+- Hide the duplicate **Picking notes** badge whenever the order summary shows its issue count.
+- Add a configurable **Collection** button beside **Mark as shipped**. It is disabled pending a Manabase-only order note action.
+
 ### P9 Manabase — 1.1.7
 
 - Add persistent Settings switches for each independent feature, including separate packing and shipping controls.

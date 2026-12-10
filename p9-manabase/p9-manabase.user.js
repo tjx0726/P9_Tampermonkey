@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.7
+// @version      1.1.8
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.7';
+  const VERSION = '1.1.8';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const FEATURE_SETTINGS = [
@@ -31,6 +31,7 @@
     { id: 'show-order-selection', key: 'p9.manabase.showOrderSelection', label: 'Show order selection checkboxes' },
     { id: 'show-packing-issues', key: 'p9.manabase.showPackingIssues', label: 'Show order issue badges' },
     { id: 'show-packing-filters', key: 'p9.manabase.showPackingFilters', label: 'Show Packed and Unpacked filters on Orders' },
+    { id: 'show-collection', key: 'p9.manabase.showCollection', label: 'Show Collection button on order details' },
     { id: 'draggable-launcher', key: 'p9.manabase.draggableLauncher', label: 'Allow dragging the P9 Manabase button' },
   ];
   const LAUNCHER_POSITION_KEY = 'p9.manabase.launcherPosition';
@@ -967,6 +968,42 @@
     return button;
   }
 
+  function installCollectionButton() {
+    const id = /^\/orders\/(\d{8,15})\/?$/.exec(location.pathname)?.[1];
+    if (!id) return;
+    const form = document.querySelector('main [data-order-detail] form[data-ship-form]');
+    const ship = form?.querySelector('button:not([formaction])');
+    if (ship?.type !== 'submit' || new URL(form.getAttribute('action'), ORIGIN).href !== `${ORIGIN}/orders/${id}/ship`) return;
+
+    const actions = document.createElement('div');
+    actions.className = 'flex flex-wrap items-center gap-2';
+    actions.dataset.p9CollectionActions = '';
+    // Manabase re-enables the form's buttons after saving tracking.
+    const availability = document.createElement('fieldset');
+    availability.className = 'm-0 border-0 p-0';
+    availability.disabled = true;
+    availability.title = 'This page has no available Manabase order note action for recording collection.';
+    const collection = createActionButton('Collection', 'btn btn-outline btn-sm');
+    collection.disabled = true;
+    collection.title = availability.title;
+    availability.append(collection);
+
+    const style = document.createElement('style');
+    style.textContent = '[data-p9-collection-actions] > button { width: auto; }';
+    document.head.append(style);
+    return () => {
+      if (featureEnabled('show-collection')) {
+        if (!actions.isConnected) {
+          ship.before(actions);
+          actions.append(ship, availability);
+        }
+      } else if (actions.isConnected) {
+        actions.before(ship);
+        actions.remove();
+      }
+    };
+  }
+
   function isOrderPacked(id) {
     return localStorage.getItem(PACKED_KEY_PREFIX + id) === 'true';
   }
@@ -1255,6 +1292,7 @@
         order.checkbox.disabled = !showSelection || busy || !active;
         if (!showSelection || !active) order.checkbox.checked = false;
         order.issueBadge.hidden = !showIssues;
+        if (order.pickingNotes) order.pickingNotes.hidden = order.pickingNotesInitiallyHidden || (showIssues && order.issueCount > 0);
         order.statusSlot.toggleAttribute('data-p9-order-status', showIssues);
         order.pack.hidden = !showPacking || !active;
         order.ship.hidden = !showShipping || !active;
@@ -1321,8 +1359,10 @@
         return group;
       } finally {
         if (request === issueRead && featureEnabled('show-packing-issues')) {
-          for (const { id: orderId, issueBadge } of orders) {
+          for (const order of orders) {
+            const { id: orderId, issueBadge } = order;
             const count = group?.get(orderId)?.issues.length;
+            order.issueCount = count;
             const hasIssues = count > 0;
             issueBadge.classList.toggle('badge-error', hasIssues);
             issueBadge.classList.toggle('badge-neutral', !hasIssues);
@@ -1330,6 +1370,7 @@
             if (hasIssues) issueBadge.textContent = `Issue: ${count}`;
             issueBadge.title = count === undefined ? 'Picking issues could not be verified.' : '';
           }
+          render();
         }
       }
     }
@@ -1425,6 +1466,8 @@
       const paths = [...row.querySelectorAll('a[href^="/orders/"]')].map((link) => link.getAttribute('href'));
       const orderId = paths.map((path) => /^\/orders\/(\d{8,15})\/?$/.exec(path)?.[1]).find(Boolean);
       if (!state || !orderId) continue;
+      const pickingNotes = [...summary.querySelectorAll(':scope > span.badge')]
+        .find((badge) => text(badge).toLowerCase() === 'picking notes');
 
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -1453,7 +1496,10 @@
       controls.append(pack, ship, badges);
       state.before(controls);
       statusSlot.append(packedBadge, state);
-      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge, issueBadge, statusSlot };
+      const order = {
+        id: orderId, row, state, checkbox, pack, ship, packedBadge, issueBadge, statusSlot,
+        pickingNotes, pickingNotesInitiallyHidden: pickingNotes?.hidden ?? false,
+      };
       orders.push(order);
       pack.addEventListener('click', (event) => {
         event.preventDefault();
@@ -1688,9 +1734,11 @@
 
   const packingId = packingGroupId(location.pathname);
   const syncPacking = packingId ? installPacking(packingId) : undefined;
+  const syncCollection = installCollectionButton();
   const syncPickstream = pickstream ? installPickstream(pickstream) : undefined;
   syncTrackingMenu();
   syncExportButton();
+  syncCollection?.();
   syncPickstream?.();
   syncOrderFilters();
   bindFeatureSettings({
@@ -1703,6 +1751,7 @@
     'show-order-selection': syncPacking,
     'show-packing-issues': syncPacking,
     'show-packing-filters': syncOrderFilters,
+    'show-collection': syncCollection,
     'draggable-launcher': syncLauncher,
   });
   window.addEventListener('pageshow', syncExportButton);
