@@ -9,7 +9,7 @@
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
 2. 刷新 [Manabase](https://manabase.co.uk/)，点击右下角的 **P9 Manabase**。
 
-当前版本 **1.1.1**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
+当前版本 **1.1.2**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
 
 ## Pickstream 的 box code
 
@@ -41,7 +41,8 @@ CSV 包含该组全部订单。`issues` 列逐行写入 Manabase 拣货备注和
 
 ## 打包和发货
 
-- **Mark Orders Packed** 和 **Mark Orders Shipped** 位于 **Open Pickstream** 旁。组内有拣货 issue 时，可以选择 **All Orders** 或 **No-issue Orders**。批量发货包含符合发货条件的未打包订单。确认弹窗会提示发货状态将强制推送到 Cardmarket，且不可撤销。
+- **Pack Orders**、**Unpack Orders** 和 **Ship Orders** 位于 **Open Pickstream** 旁。勾选一个或多个订单后，可用 **Selected** 处理符合条件的已勾选订单。**All Orders** 面向整组订单。组内有拣货 issue 时，**No-issue Orders** 会跳过这些订单。批量拆包会清除所选范围内订单在当前浏览器的打包状态。
+- **Ship Orders** 包含符合发货条件的未打包订单。确认弹窗会提示发货状态将强制推送到 Cardmarket，且不可撤销。
 - 用每个订单状态旁的 **Pack** 或 **Unpack** 更改打包状态。该状态保存在当前浏览器配置中，并在该配置的标签页间共享。
 - 已打包且具备 Manabase 原生发货操作的订单可以点 **Ship**。确认后由 Manabase 提交到 Cardmarket，再读取订单状态进行验证。发货不可撤销。
 

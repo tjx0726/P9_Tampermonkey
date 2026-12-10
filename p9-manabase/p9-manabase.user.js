@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.1
+// @version      1.1.2
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.1';
+  const VERSION = '1.1.2';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
@@ -908,15 +908,26 @@
     const packed = (order) => localStorage.getItem(packedKey(order)) === 'true';
     const paid = (order) => order.row.dataset.shipped !== 'yes' && text(order.state).toLowerCase() === 'paid';
     const canPack = (order) => paid(order) && !packed(order);
+    const canUnpack = (order) => paid(order) && packed(order);
     const canShip = (order) => paid(order) && Boolean(findShipmentForm(order.row, order.id));
     const canShipIndividually = (order) => packed(order) && canShip(order);
-    const markPacked = createActionButton('Mark Orders Packed', 'btn btn-sm');
-    const markShipped = createActionButton('Mark Orders Shipped', 'btn btn-sm');
     const panel = get('packing-dialog');
     let busy = false;
     const main = openPickstream.closest('main');
     const counter = main.querySelector('[data-shipped-count]');
-    openPickstream.before(markPacked, markShipped);
+    const bulkButtons = [
+      { title: 'Pack Orders', canApply: canPack, apply: (rows) => applyPacking(rows, true) },
+      { title: 'Unpack Orders', canApply: canUnpack, apply: (rows) => applyPacking(rows, false) },
+      {
+        title: 'Ship Orders', canApply: canShip, apply: applyShipment,
+        warning: 'Confirming will force the affected orders to be marked as shipped on Cardmarket, even if they are unpacked. This action cannot be undone.',
+      },
+    ].map((action) => {
+      const button = createActionButton(action.title, 'btn btn-sm');
+      button.addEventListener('click', () => { void run(() => chooseOrders(action)); });
+      return { button, canApply: action.canApply };
+    });
+    openPickstream.before(...bulkButtons.map(({ button }) => button));
 
     function setPacked(order, value) {
       if (value) localStorage.setItem(packedKey(order), 'true');
@@ -924,11 +935,12 @@
     }
 
     function render() {
-      markPacked.disabled = busy || !orders.some(canPack);
-      markShipped.disabled = busy || !orders.some(canShip);
+      for (const { button, canApply } of bulkButtons) button.disabled = busy || !orders.some(canApply);
       for (const order of orders) {
         const active = paid(order);
         const isPacked = active && packed(order);
+        order.checkbox.disabled = busy || !active;
+        if (!active) order.checkbox.checked = false;
         labelOrderAction(order.pack, isPacked ? 'Unpack' : 'Pack', isPacked ? 'unpack' : 'pack');
         order.pack.hidden = order.ship.hidden = !active;
         order.pack.disabled = busy || !active;
@@ -944,8 +956,9 @@
       const warningBox = get('packing-warning');
       warningBox.textContent = warning;
       warningBox.hidden = !warning;
-      get('packing-choices').replaceChildren(...choices.map(({ label, action }, index) => {
+      get('packing-choices').replaceChildren(...choices.map(({ label, action, disabled = false }, index) => {
         const button = createActionButton(label, index === choices.length - 1 ? 'primary' : '');
+        button.disabled = disabled;
         button.addEventListener('click', () => {
           panel.close();
           void run(action);
@@ -976,8 +989,7 @@
       }
     }
 
-    function candidates(rows, group, shipping, noIssues) {
-      const canApply = shipping ? canShip : canPack;
+    function candidates(rows, group, canApply, noIssues = false) {
       return rows.filter((order) => {
         const current = group.get(order.id);
         return current?.paid && canApply(order) && (!noIssues || !current.issues.length);
@@ -1001,14 +1013,18 @@
       if (counter) counter.textContent = String(orders.filter((entry) => entry.row.dataset.shipped === 'yes').length);
     }
 
-    async function apply(rows, shipping) {
+    function applyPacking(rows, value) {
       if (!rows.length) {
-        exportStatus(shipping ? 'No matching orders are ready to ship.' : 'No matching paid orders to pack.');
+        exportStatus(value ? 'No matching paid orders to pack.' : 'No matching packed orders to unpack.');
         return;
       }
-      if (!shipping) {
-        rows.forEach((order) => setPacked(order, true));
-        exportStatus(`Marked ${rows.length} order${rows.length === 1 ? '' : 's'} packed in this browser.`);
+      rows.forEach((order) => setPacked(order, value));
+      exportStatus(`Marked ${rows.length} order${rows.length === 1 ? '' : 's'} ${value ? 'packed' : 'unpacked'} in this browser.`);
+    }
+
+    async function applyShipment(rows) {
+      if (!rows.length) {
+        exportStatus('No matching orders are ready to ship.');
         return;
       }
 
@@ -1030,36 +1046,52 @@
       exportStatus(`${sent} shipment${sent === 1 ? '' : 's'} confirmed on Cardmarket. ${skipped.join(' ')}`.trim(), skipped.length > 0);
     }
 
-    async function chooseOrders(shipping) {
+    async function chooseOrders({ title, canApply, apply, warning }) {
       const current = await readGroupOrders(id);
-      const matched = candidates(orders, current, shipping, false);
-      if (!matched.length) return apply(matched, shipping);
+      const matched = candidates(orders, current, canApply);
+      if (!matched.length) return apply(matched);
       const hasIssues = [...current.values()].some((order) => order.issues.length);
-      if (!hasIssues && !shipping) return apply(matched, false);
-
-      const title = shipping ? 'Mark Orders Shipped' : 'Mark Orders Packed';
-      const all = async (noIssues) => apply(candidates(matched, await readGroupOrders(id), shipping, noIssues), shipping);
-      const warning = shipping
-        ? 'This will force a shipment status update on Cardmarket for the selected orders, including unpacked orders. This action cannot be undone.'
-        : '';
-      const clean = matched.filter((order) => !current.get(order.id).issues.length).length;
-      if (hasIssues) {
-        prompt(title, `Apply to which orders? ${matched.length} eligible, ${clean} without picking issues.`, [
-          { label: 'All Orders', action: () => all(false) },
-          { label: 'No-issue Orders', action: () => all(true) },
-        ], warning);
-      } else {
+      const hasSelection = orders.some((order) => order.checkbox.checked);
+      const applyTo = async (rows, noIssues = false) => {
+        const latest = await readGroupOrders(id);
+        return apply(candidates(rows, latest, canApply, noIssues));
+      };
+      if (!hasIssues && !hasSelection) {
+        if (!warning) return apply(matched);
         prompt(title, `Confirm shipment for ${matched.length} eligible order${matched.length === 1 ? '' : 's'}.`, [
-          { label: title, action: () => all(true) },
+          { label: title, action: () => applyTo(matched, true) },
         ], warning);
+        return;
       }
+
+      const choices = [{ label: 'All Orders', action: () => applyTo(matched) }];
+      const counts = [`${matched.length} eligible`];
+      if (hasIssues) {
+        const clean = matched.filter((order) => !current.get(order.id).issues.length).length;
+        counts.push(`${clean} without picking issues`);
+        choices.push({ label: 'No-issue Orders', action: () => applyTo(matched, true) });
+      }
+      if (hasSelection) {
+        const selected = matched.filter((order) => order.checkbox.checked);
+        counts.push(`${selected.length} selected and eligible`);
+        choices.push({ label: 'Selected', action: () => applyTo(selected), disabled: !selected.length });
+      }
+      prompt(title, `Apply to which orders? ${counts.join(', ')}.`, choices, warning);
     }
 
     for (const row of main.querySelectorAll('[data-pack-order]')) {
-      const state = row.querySelector('summary [data-order-state]');
+      const summary = row.querySelector('summary');
+      const state = summary?.querySelector('[data-order-state]');
       const paths = [...row.querySelectorAll('a[href^="/orders/"]')].map((link) => link.getAttribute('href'));
       const orderId = paths.map((path) => /^\/orders\/(\d{8,15})\/?$/.exec(path)?.[1]).find(Boolean);
       if (!state || !orderId) continue;
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'checkbox checkbox-sm shrink-0';
+      checkbox.setAttribute('aria-label', `Select order #${orderId}`);
+      checkbox.addEventListener('click', (event) => event.stopPropagation());
+      summary.prepend(checkbox);
 
       const pack = createActionButton('', 'btn btn-xs');
       const ship = createActionButton('', 'btn btn-xs');
@@ -1072,7 +1104,7 @@
       packedBadge.title = 'Saved in this browser';
       controls.append(pack, ship);
       state.before(controls, packedBadge);
-      const order = { id: orderId, row, state, pack, ship, packedBadge };
+      const order = { id: orderId, row, state, checkbox, pack, ship, packedBadge };
       orders.push(order);
       pack.addEventListener('click', (event) => {
         event.preventDefault();
@@ -1084,13 +1116,11 @@
         event.preventDefault();
         if (busy || !canShipIndividually(order)) return;
         prompt(`Ship order #${order.id}`, 'This updates Cardmarket and cannot be undone.', [
-          { label: 'Ship', action: () => canShipIndividually(order) ? apply([order], true) : undefined },
+          { label: 'Ship', action: () => canShipIndividually(order) ? applyShipment([order]) : undefined },
         ]);
       });
     }
     get('packing-cancel').addEventListener('click', () => panel.close());
-    markPacked.addEventListener('click', () => { void run(() => chooseOrders(false)); });
-    markShipped.addEventListener('click', () => { void run(() => chooseOrders(true)); });
     new MutationObserver(render).observe(main, { subtree: true, attributes: true, attributeFilter: ['data-shipped', 'data-sending'] });
     window.addEventListener('storage', (event) => {
       if (event.key?.startsWith(PACKED_KEY_PREFIX)) render();

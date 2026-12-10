@@ -4,6 +4,11 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.2
+
+- Add order checkboxes and a **Selected** scope for **Pack Orders**, **Unpack Orders**, and **Ship Orders** on the packing page.
+- Add bulk unpacking to clear the browser-local packed status for eligible orders.
+
 ### P9 Manabase — 1.1.1
 
 - Let **Mark Orders Shipped** include eligible unpacked orders and warn that confirming forces an irreversible shipment update on Cardmarket.
