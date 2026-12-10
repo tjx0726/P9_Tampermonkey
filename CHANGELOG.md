@@ -4,6 +4,10 @@ Versions are tracked separately for each userscript. Update checks use the `@ver
 
 ## 2026-12-10
 
+### P9 Manabase — 1.1.5
+
+- Make the floating launcher draggable and remember its position across pages and tabs in the same browser.
+
 ### P9 Manabase — 1.1.4
 
 - Add the existing Pick Group **Export CSV** action to the packing page, immediately before **Open Pickstream**.

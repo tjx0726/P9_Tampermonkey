@@ -7,9 +7,9 @@
 ## 安装
 
 1. 启用 [Tampermonkey](https://www.tampermonkey.net/)，发布后打开[脚本安装链接](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js)。使用本地版本时，将 [p9-manabase.user.js](p9-manabase.user.js) 的内容粘贴到 Tampermonkey 的新脚本并保存。
-2. 刷新 [Manabase](https://manabase.co.uk/)，点击右下角的 **P9 Manabase**。
+2. 刷新 [Manabase](https://manabase.co.uk/)，点击默认在右下角的 **P9 Manabase**。拖动按钮即可移动，浏览器会记住它的位置并同步到其他页面和标签页。
 
-当前版本 **1.1.4**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
+当前版本 **1.1.5**。插件入口和弹窗跟随 Manabase 的浅色和深色主题。
 
 ## Pickstream 的 box code
 

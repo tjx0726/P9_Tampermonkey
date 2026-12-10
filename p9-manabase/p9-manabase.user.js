@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P9 Manabase
 // @namespace    local.p9.manabase
-// @version      1.1.4
+// @version      1.1.5
 // @description  Pickstream controls, order packing and shipping, Royal Mail tracking import, and Pick Group CSV export.
 // @homepageURL  https://github.com/tjx0726/P9_Tampermonkey/tree/main/p9-manabase
 // @match        https://manabase.co.uk/*
@@ -18,11 +18,12 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.4';
+  const VERSION = '1.1.5';
   const ORIGIN = 'https://manabase.co.uk';
   const PDF_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/';
   const EXPORT_KEY = 'p9.manabase.showPickGroupExport';
   const BOX_CODES_KEY = 'p9.manabase.showPickstreamBoxCodes';
+  const LAUNCHER_POSITION_KEY = 'p9.manabase.launcherPosition';
   const PACKED_KEY_PREFIX = 'p9.manabase.packedOrder.';
   const PACKING_ICONS = {
     pack: 'https://img.icons8.com/pastel-glyph/64/packing.png',
@@ -518,7 +519,17 @@
         background: color-mix(in oklab, var(--p9-accent), var(--p9-accent-text) 7%);
       }
       #launch,#export-status{position:fixed;right:22px;z-index:2147483000;box-shadow:0 3px 12px #0003}
-      #launch{bottom:22px;padding:11px 18px;font-weight:600}
+      #launch {
+        bottom: 22px;
+        padding: 11px 18px;
+        font-weight: 600;
+        width: max-content;
+        max-width: 100%;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+      }
+      #launch[data-dragging] { cursor: grabbing; }
       #export-status{bottom:72px;max-width:min(420px,calc(100vw - 44px));margin:0}
       dialog {
         color: var(--p9-text);
@@ -570,7 +581,7 @@
       .icon-credit{color:inherit}
       @media(max-width:550px){dialog{padding:15px}#launch,#export-status{right:14px}#launch{bottom:14px}}
     </style>
-    <button id="launch" type="button">P9 Manabase</button>
+    <button id="launch" type="button" title="Click to open the menu. Drag to move.">P9 Manabase</button>
     <p id="export-status" class="notice" role="status" hidden></p>
     <dialog aria-labelledby="title" data-view="menu">
       <div class="row head">
@@ -1223,7 +1234,107 @@
     }
   }
 
-  get('launch').addEventListener('click', () => {
+  function bindLauncher(launcher, openMenu) {
+    let savedPosition = readPosition();
+    let drag;
+    let suppressPointerClick = false;
+
+    function readPosition() {
+      try {
+        const position = JSON.parse(localStorage.getItem(LAUNCHER_POSITION_KEY));
+        if (Number.isFinite(position?.left) && Number.isFinite(position?.top)) return position;
+      } catch {
+        // A corrupt value or blocked storage leaves the launcher at its default.
+      }
+      return null;
+    }
+
+    function place({ left, top }) {
+      const viewport = window.visualViewport;
+      const minLeft = viewport?.offsetLeft ?? 0;
+      const minTop = viewport?.offsetTop ?? 0;
+      const width = viewport?.width ?? document.documentElement.clientWidth;
+      const height = viewport?.height ?? document.documentElement.clientHeight;
+      const maxLeft = minLeft + Math.max(0, width - launcher.offsetWidth);
+      const maxTop = minTop + Math.max(0, height - launcher.offsetHeight);
+      const position = {
+        left: Math.min(maxLeft, Math.max(minLeft, left)),
+        top: Math.min(maxTop, Math.max(minTop, top)),
+      };
+      launcher.style.inset = `${position.top}px auto auto ${position.left}px`;
+      return position;
+    }
+
+    function restorePosition() {
+      if (savedPosition) place(savedPosition);
+      else launcher.style.removeProperty('inset');
+    }
+
+    launcher.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0 || drag) return;
+      const { left, top } = launcher.getBoundingClientRect();
+      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, left, top, position: null };
+      suppressPointerClick = false;
+      launcher.setPointerCapture(event.pointerId);
+    });
+    function moveDrag(event) {
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.position && Math.hypot(dx, dy) < 6) return;
+      launcher.dataset.dragging = '';
+      drag.position = place({ left: drag.left + dx, top: drag.top + dy });
+    }
+    launcher.addEventListener('pointermove', (event) => {
+      if (drag?.id === event.pointerId) moveDrag(event);
+    });
+
+    function finishDrag(event) {
+      if (drag?.id !== event.pointerId) return;
+      const dropped = event.type === 'pointerup';
+      if (dropped) moveDrag(event);
+      const { position } = drag;
+      drag = null;
+      delete launcher.dataset.dragging;
+      suppressPointerClick = Boolean(position);
+      if (position && dropped) {
+        savedPosition = position;
+        try {
+          localStorage.setItem(LAUNCHER_POSITION_KEY, JSON.stringify(position));
+        } catch {
+          // The new position still applies on this page.
+        }
+      }
+      restorePosition();
+    }
+
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      launcher.addEventListener(event, finishDrag);
+    }
+    launcher.addEventListener('click', (event) => {
+      if (suppressPointerClick && event.detail > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      openMenu();
+    });
+
+    restorePosition();
+    const resize = () => {
+      if (drag?.position) drag.position = place(drag.position);
+      else restorePosition();
+    };
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('scroll', resize);
+    window.addEventListener('storage', ({ key }) => {
+      if (key !== LAUNCHER_POSITION_KEY && key !== null) return;
+      savedPosition = readPosition();
+      if (!drag) restorePosition();
+    });
+  }
+
+  bindLauncher(get('launch'), () => {
     showView('menu');
     dialog.showModal();
     get('menu-tracking').focus();

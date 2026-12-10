@@ -7,9 +7,9 @@ A Tampermonkey userscript for Pickstream, packing and shipping orders, importing
 ## Installation
 
 1. Enable [Tampermonkey](https://www.tampermonkey.net/) and open the [userscript installation link](https://raw.githubusercontent.com/tjx0726/P9_Tampermonkey/main/p9-manabase/p9-manabase.user.js) after publication. To run a local checkout, paste the contents of [p9-manabase.user.js](p9-manabase.user.js) into a new Tampermonkey script and save it.
-2. Refresh [Manabase](https://manabase.co.uk/) and open **P9 Manabase** at the bottom right.
+2. Refresh [Manabase](https://manabase.co.uk/) and click **P9 Manabase**, which starts at the bottom right. Drag the button to move it. The browser remembers its position across pages and tabs.
 
-Current version **1.1.4**. The launcher and dialogs follow Manabase's light and dark themes.
+Current version **1.1.5**. The launcher and dialogs follow Manabase's light and dark themes.
 
 ## Pickstream box codes
 
